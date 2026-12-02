@@ -11,7 +11,7 @@ const hmrHost = process.env.VITE_HMR_HOST || undefined;
 
 const allowedHosts = (() => {
   const raw = process.env.VITE_ALLOWED_HOSTS;
-  if (!raw) return undefined;
+  if (!raw) return true;
   if (raw === "true") return true;
   return raw
     .split(",")

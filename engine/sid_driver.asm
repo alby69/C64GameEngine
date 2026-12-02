@@ -174,7 +174,7 @@ sid_stop_voice:
 ; Gli effetti sono "generici" e riutilizzabili da qualunque gioco.
 ; -----------------------------------------------------------------------------
 sid_play_sfx:
-    cmp #SID_SFX_BLIP
+    cmp #SID_SFX_BLIP + 1
     bcc .sid_sfx_valid
     rts
 .sid_sfx_valid:
@@ -192,7 +192,7 @@ sid_play_sfx:
 
     ; --- SID_SFX_BLIP: beep breve sulla voce 1 ---
     lda #$01                ; voce 1
-    ldy #$40                ; onda quadra
+    ldx #$40                ; onda quadra
     jsr sid_set_wave
     lda #$01
     ldx #$00                ; AD: attacco 0, decay 0
@@ -207,7 +207,7 @@ sid_play_sfx:
 .sid_sfx_laser:
     ; Raggio laser sulla voce 0: triangolare con sweep discendente
     lda #$00                ; voce 0
-    ldy #SID_WAVE_TRI
+    ldx #SID_WAVE_TRI
     jsr sid_set_wave
     lda #$00
     ldx #$04                ; AD: attacco 0, decay 4
@@ -226,7 +226,7 @@ sid_play_sfx:
 .sid_sfx_explosion:
     ; Esplosione sulla voce 2: rumore bianco
     lda #$02                ; voce 2
-    ldy #SID_WAVE_NOISE
+    ldx #SID_WAVE_NOISE
     jsr sid_set_wave
     lda #$02
     ldx #$0A                ; AD: attacco 0, decay 10
@@ -245,7 +245,7 @@ sid_play_sfx:
 .sid_sfx_ufo:
     ; Sirena sulla voce 0: onda quadra
     lda #$00                ; voce 0
-    ldy #SID_WAVE_PULSE
+    ldx #SID_WAVE_PULSE
     jsr sid_set_wave
     lda #$00
     ldx #$22                ; AD: attacco 2, decay 2
