@@ -3,10 +3,15 @@ import { BUILTIN_PROJECTS, GameProject } from './data/c64Catalog';
 import { WorkspaceView } from './components/WorkspaceView';
 import { WizardView } from './components/WizardView';
 import { SpriteStudioView } from './components/SpriteStudioView';
+import { CharsetEditorView } from './components/CharsetEditorView';
+import { ScreenEditorView } from './components/ScreenEditorView';
+import { LevelMapEditorView } from './components/LevelMapEditorView';
 import { SidStudioView } from './components/SidStudioView';
 import { ArchitectureView } from './components/ArchitectureView';
+import { CharTile, createInitialCharset } from './utils/charsetData';
 
-type StudioTab = 'workspace' | 'wizard' | 'sprites' | 'sid' | 'architecture';
+type StudioTab = 'workspace' | 'wizard' | 'editor' | 'sid' | 'architecture';
+type EditorSubTab = 'sprites' | 'charset' | 'screen' | 'levels';
 
 const STORAGE_KEY = 'c64_game_engine_projects_v1';
 
@@ -26,8 +31,10 @@ function loadInitialProjects(): GameProject[] {
 
 function App() {
   const [activeTab, setActiveTab] = useState<StudioTab>('workspace');
+  const [editorSubTab, setEditorSubTab] = useState<EditorSubTab>('charset');
   const [projects, setProjects] = useState<GameProject[]>(loadInitialProjects);
   const [activeProjectId, setActiveProjectId] = useState<string>(BUILTIN_PROJECTS[0].id);
+  const [charset, setCharset] = useState<CharTile[]>(createInitialCharset);
 
   useEffect(() => {
     try {
@@ -99,12 +106,63 @@ function App() {
     );
   };
 
+  const handleSaveFileToProject = (projectId: string, filename: string, content: string) => {
+    setProjects((prev) =>
+      prev.map((proj) => {
+        if (proj.id !== projectId) return proj;
+        const existing = proj.files.find((f) => f.name === filename);
+        if (existing) {
+          return {
+            ...proj,
+            files: proj.files.map((f) => (f.id === existing.id ? { ...f, content } : f)),
+          };
+        }
+        const newFile = {
+          id: `${proj.id}-${filename.replace(/[^a-z0-9]/gi, '-')}`,
+          path: `games/${proj.slug}/${filename}`,
+          name: filename,
+          folder: 'game' as const,
+          content,
+        };
+        return { ...proj, files: [...proj.files, newFile] };
+      })
+    );
+  };
+
+  const handleUpdateChar = (id: number, pixels: number[][], label?: string) => {
+    setCharset((prev) =>
+      prev.map((c) =>
+        c.id === id
+          ? {
+              ...c,
+              pixels,
+              ...(label !== undefined ? { label } : {}),
+            }
+          : c
+      )
+    );
+  };
+
+  const handleAddChar = (tile: CharTile) => {
+    setCharset((prev) => {
+      if (prev.some((c) => c.id === tile.id)) return prev;
+      return [...prev, tile];
+    });
+  };
+
   const navItems: { id: StudioTab; label: string }[] = [
     { id: 'workspace', label: 'Workspace' },
     { id: 'wizard', label: 'Wizard' },
-    { id: 'sprites', label: 'Sprite' },
+    { id: 'editor', label: 'Editor' },
     { id: 'sid', label: 'Audio SID' },
     { id: 'architecture', label: 'Architettura' },
+  ];
+
+  const editorTabs: { id: EditorSubTab; label: string; subtitle: string }[] = [
+    { id: 'charset', label: 'Caratteri (8×8)', subtitle: 'Charset / UDG $3000' },
+    { id: 'screen', label: 'Schermi (40×25)', subtitle: 'Screen RAM $0400 + Color' },
+    { id: 'levels', label: 'Mappe Livelli', subtitle: 'Tilemap, Collisioni & Test' },
+    { id: 'sprites', label: 'Sprite (24×21)', subtitle: 'Blocchi $2000+' },
   ];
 
   return (
@@ -182,11 +240,78 @@ function App() {
 
         {activeTab === 'wizard' && <WizardView onCreateProject={handleCreateProject} />}
 
-        {activeTab === 'sprites' && (
-          <SpriteStudioView
-            activeProject={activeProject}
-            onSaveSpriteToProject={handleSaveSpriteToProject}
-          />
+        {activeTab === 'editor' && (
+          <div className="space-y-6">
+            {/* Sub-menu Editor Suite (stile SeeLike) */}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-2 rounded-lg border border-[#2a3347] bg-[#161b26]">
+              <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-1.5">
+                {editorTabs.map((sub) => (
+                  <button
+                    key={sub.id}
+                    type="button"
+                    onClick={() => setEditorSubTab(sub.id)}
+                    className={`px-3.5 py-2 rounded-md text-left transition-colors border ${
+                      editorSubTab === sub.id
+                        ? 'bg-[#232d42] border-[#4f6df5] text-white'
+                        : 'bg-[#0d1117] border-transparent text-[#8b949e] hover:text-white'
+                    }`}
+                  >
+                    <div className="text-xs font-semibold">{sub.label}</div>
+                    <div className="text-[10px] font-mono opacity-80">{sub.subtitle}</div>
+                  </button>
+                ))}
+              </div>
+
+              <div className="flex items-center gap-2 px-2 text-xs text-[#8b949e]">
+                <span>Progetto attivo:</span>
+                <select
+                  value={activeProject.id}
+                  onChange={(e) => setActiveProjectId(e.target.value)}
+                  aria-label="Seleziona progetto attivo per gli editor"
+                  className="px-2.5 py-1.5 rounded border border-[#2a3347] bg-[#0d1117] text-xs font-medium text-white"
+                >
+                  {projects.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.title}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            {editorSubTab === 'charset' && (
+              <CharsetEditorView
+                charset={charset}
+                onUpdateChar={handleUpdateChar}
+                onAddChar={handleAddChar}
+                activeProject={activeProject}
+                onSaveFileToProject={handleSaveFileToProject}
+              />
+            )}
+
+            {editorSubTab === 'screen' && (
+              <ScreenEditorView
+                charset={charset}
+                activeProject={activeProject}
+                onSaveFileToProject={handleSaveFileToProject}
+              />
+            )}
+
+            {editorSubTab === 'levels' && (
+              <LevelMapEditorView
+                charset={charset}
+                activeProject={activeProject}
+                onSaveFileToProject={handleSaveFileToProject}
+              />
+            )}
+
+            {editorSubTab === 'sprites' && (
+              <SpriteStudioView
+                activeProject={activeProject}
+                onSaveSpriteToProject={handleSaveSpriteToProject}
+              />
+            )}
+          </div>
         )}
 
         {activeTab === 'sid' && <SidStudioView />}

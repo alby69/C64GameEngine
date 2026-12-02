@@ -66,15 +66,19 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
   const [editorMode, setEditorMode] = useState<'highlight' | 'edit'>('highlight');
   const [inspectorTab, setInspectorTab] = useState<'hardware' | 'build'>('hardware');
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [monitorExpanded, setMonitorExpanded] = useState(false);
   const [hwState, setHwState] = useState<LiveHardwareState>({
     gameState: 'TITLE',
     rasterLine: 0,
-    playerX: 160,
-    playerY: 168,
+    playerX: 168,
+    playerY: 192,
     bulletOn: false,
     bulletX: 0,
     bulletY: 0,
     score: 0,
+    hiScore: 300,
+    lives: 3,
+    wave: 1,
     frame: 0,
   });
 
@@ -246,6 +250,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
       </aside>
 
       {/* Center Pane: Code Editor */}
+      {!monitorExpanded && (
       <section className="lg:col-span-5 xl:col-span-6 rounded-lg border border-[#2a3347] bg-[#111622] flex flex-col overflow-hidden">
         <div className="px-4 py-2.5 border-b border-[#2a3347] bg-[#161b26] flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-3 min-w-0">
@@ -340,10 +345,20 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
           )}
         </div>
       </section>
+      )}
 
       {/* Right Pane: C64 Monitor + Hardware / Build Diagnostics */}
-      <aside className="lg:col-span-4 xl:col-span-4 rounded-lg border border-[#2a3347] bg-[#161b26] p-4 flex flex-col gap-4">
-        <C64Monitor project={activeProject} onHardwareStateChange={setHwState} />
+      <aside
+        className={`${
+          monitorExpanded ? 'lg:col-span-9 xl:col-span-10' : 'lg:col-span-4 xl:col-span-4'
+        } rounded-lg border border-[#2a3347] bg-[#161b26] p-4 flex flex-col gap-4`}
+      >
+        <C64Monitor
+          project={activeProject}
+          onHardwareStateChange={setHwState}
+          expanded={monitorExpanded}
+          onToggleExpand={() => setMonitorExpanded((v) => !v)}
+        />
 
         {/* Sub-inspector tabs */}
         <div className="border-t border-[#2a3347] pt-3 flex flex-col gap-3 flex-1">

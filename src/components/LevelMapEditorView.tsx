@@ -1,0 +1,609 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Check,
+  Copy,
+  Download,
+  Play,
+  Plus,
+  Save,
+  Square,
+  Trash2,
+} from 'lucide-react';
+import { C64_PALETTE, GameProject } from '../data/c64Catalog';
+import { CharTile, drawCharTileToCanvas } from '../utils/charsetData';
+import { downloadTextFile } from '../utils/c64Utils';
+import { playSidPresetSfx } from '../utils/sidAudio';
+
+interface LevelMapEditorViewProps {
+  charset: CharTile[];
+  activeProject: GameProject;
+  onSaveFileToProject: (projectId: string, filename: string, content: string) => void;
+}
+
+type TileBehavior = 'empty' | 'solid' | 'platform' | 'ladder' | 'pickup' | 'hazard' | 'spawn';
+
+interface TileBrush {
+  tileIdx: number;
+  charId: number;
+  color: number;
+  name: string;
+  behavior: TileBehavior;
+}
+
+const TILE_PALETTE: TileBrush[] = [
+  { tileIdx: 0, charId: 0x20, color: 1, name: 'Vuoto', behavior: 'empty' },
+  { tileIdx: 1, charId: 0x60, color: 8, name: 'Muro Mattoni', behavior: 'solid' },
+  { tileIdx: 2, charId: 0x61, color: 15, name: 'Blocco Solido', behavior: 'solid' },
+  { tileIdx: 3, charId: 0x62, color: 3, name: 'Piattaforma', behavior: 'platform' },
+  { tileIdx: 4, charId: 0x63, color: 7, name: 'Scala', behavior: 'ladder' },
+  { tileIdx: 5, charId: 0x64, color: 7, name: 'Gemma (+100)', behavior: 'pickup' },
+  { tileIdx: 6, charId: 0x65, color: 2, name: 'Spuntoni', behavior: 'hazard' },
+  { tileIdx: 7, charId: 0x66, color: 13, name: 'Spawn Giocatore', behavior: 'spawn' },
+  { tileIdx: 8, charId: 0x6e, color: 14, name: 'Acqua', behavior: 'hazard' },
+  { tileIdx: 9, charId: 0x6f, color: 5, name: 'Cespuglio', behavior: 'empty' },
+];
+
+interface LevelData {
+  id: string;
+  name: string;
+  cols: number;
+  rows: number;
+  cells: number[][]; // tileIdx
+}
+
+function createSampleLevel(cols = 20, rows = 12): number[][] {
+  const grid = Array.from({ length: rows }, () => Array.from({ length: cols }, () => 0));
+  for (let c = 0; c < cols; c++) {
+    grid[0][c] = 1;
+    grid[rows - 1][c] = 1;
+  }
+  for (let r = 0; r < rows; r++) {
+    grid[r][0] = 1;
+    grid[r][cols - 1] = 1;
+  }
+  // Piattaforme e gemme di esempio
+  for (let c = 4; c <= 9; c++) grid[rows - 4][c] = 3;
+  for (let c = 12; c <= 16; c++) grid[rows - 6][c] = 3;
+  grid[rows - 2][2] = 7; // Spawn
+  grid[rows - 5][6] = 5;
+  grid[rows - 5][7] = 5;
+  grid[rows - 7][14] = 5;
+  grid[rows - 2][11] = 6; // Spuntoni
+  grid[rows - 2][12] = 6;
+  grid[rows - 3][9] = 4;
+  grid[rows - 4][9] = 4;
+  return grid;
+}
+
+const BEHAVIOR_FLAG: Record<TileBehavior, number> = {
+  empty: 0,
+  solid: 1,
+  platform: 2,
+  ladder: 4,
+  pickup: 8,
+  hazard: 16,
+  spawn: 32,
+};
+
+export const LevelMapEditorView: React.FC<LevelMapEditorViewProps> = ({
+  charset,
+  activeProject,
+  onSaveFileToProject,
+}) => {
+  const [levels, setLevels] = useState<LevelData[]>([
+    { id: 'lvl-1', name: 'Livello 1', cols: 20, rows: 12, cells: createSampleLevel(20, 12) },
+  ]);
+  const [activeLevelId, setActiveLevelId] = useState('lvl-1');
+  const [selectedBrush, setSelectedBrush] = useState<number>(1);
+  const [useRle, setUseRle] = useState(false);
+  const [isPainting, setIsPainting] = useState(false);
+  const [playMode, setPlayMode] = useState(false);
+  const [playScore, setPlayScore] = useState(0);
+  const [copied, setCopied] = useState(false);
+  const [savedNotice, setSavedNotice] = useState(false);
+
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const playerRef = useRef<{ r: number; c: number; collected: Set<string> }>({
+    r: 10,
+    c: 2,
+    collected: new Set(),
+  });
+
+  const activeLevel = levels.find((l) => l.id === activeLevelId) ?? levels[0];
+
+  const charMap = useMemo(() => {
+    const m = new Map<number, CharTile>();
+    for (const c of charset) m.set(c.id, c);
+    return m;
+  }, [charset]);
+
+  const paintCell = (r: number, c: number) => {
+    if (playMode) return;
+    setLevels((prev) =>
+      prev.map((lvl) => {
+        if (lvl.id !== activeLevel.id) return lvl;
+        if (r < 0 || r >= lvl.rows || c < 0 || c >= lvl.cols) return lvl;
+        return {
+          ...lvl,
+          cells: lvl.cells.map((row, ri) =>
+            ri !== r ? row : row.map((v, ci) => (ci !== c ? v : selectedBrush))
+          ),
+        };
+      })
+    );
+  };
+
+  const resizeLevel = (cols: number, rows: number) => {
+    setLevels((prev) =>
+      prev.map((lvl) => {
+        if (lvl.id !== activeLevel.id) return lvl;
+        const cells = Array.from({ length: rows }, (_, r) =>
+          Array.from({ length: cols }, (__, c) => lvl.cells[r]?.[c] ?? 0)
+        );
+        return { ...lvl, cols, rows, cells };
+      })
+    );
+  };
+
+  const addLevel = () => {
+    const idx = levels.length + 1;
+    const newId = `lvl-${Date.now()}`;
+    setLevels((prev) => [
+      ...prev,
+      {
+        id: newId,
+        name: `Livello ${idx}`,
+        cols: activeLevel.cols,
+        rows: activeLevel.rows,
+        cells: createSampleLevel(activeLevel.cols, activeLevel.rows),
+      },
+    ]);
+    setActiveLevelId(newId);
+  };
+
+  const deleteLevel = (id: string) => {
+    if (levels.length <= 1) return;
+    const remaining = levels.filter((l) => l.id !== id);
+    setLevels(remaining);
+    if (activeLevelId === id) setActiveLevelId(remaining[0].id);
+  };
+
+  const startPlayTest = () => {
+    let spawnR = 1;
+    let spawnC = 1;
+    for (let r = 0; r < activeLevel.rows; r++) {
+      for (let c = 0; c < activeLevel.cols; c++) {
+        if (activeLevel.cells[r][c] === 7) {
+          spawnR = r;
+          spawnC = c;
+        }
+      }
+    }
+    playerRef.current = { r: spawnR, c: spawnC, collected: new Set() };
+    setPlayScore(0);
+    setPlayMode(true);
+  };
+
+  // Keyboard movement in "Prova Livello"
+  useEffect(() => {
+    if (!playMode) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      let dr = 0;
+      let dc = 0;
+      if (e.key === 'ArrowUp' || e.key === 'w' || e.key === 'W') dr = -1;
+      else if (e.key === 'ArrowDown' || e.key === 's' || e.key === 'S') dr = 1;
+      else if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') dc = -1;
+      else if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') dc = 1;
+      else return;
+
+      e.preventDefault();
+      const nr = playerRef.current.r + dr;
+      const nc = playerRef.current.c + dc;
+      if (nr < 0 || nr >= activeLevel.rows || nc < 0 || nc >= activeLevel.cols) return;
+
+      const tileId = activeLevel.cells[nr][nc];
+      const brush = TILE_PALETTE[tileId] ?? TILE_PALETTE[0];
+      if (brush.behavior === 'solid') return;
+
+      if (brush.behavior === 'hazard') {
+        playSidPresetSfx('explosion');
+        startPlayTest();
+        return;
+      }
+
+      playerRef.current.r = nr;
+      playerRef.current.c = nc;
+
+      const key = `${nr},${nc}`;
+      if (brush.behavior === 'pickup' && !playerRef.current.collected.has(key)) {
+        playerRef.current.collected.add(key);
+        setPlayScore((s) => s + 100);
+        playSidPresetSfx('blip');
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [playMode, activeLevel]);
+
+  // Render map canvas
+  useEffect(() => {
+    let animId = 0;
+    const render = () => {
+      const canvas = canvasRef.current;
+      if (!canvas) return;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+
+      const cellPx = Math.floor(Math.min(640 / activeLevel.cols, 384 / activeLevel.rows));
+      const scale = Math.max(1, Math.floor(cellPx / 8));
+      const step = scale * 8;
+
+      canvas.width = activeLevel.cols * step;
+      canvas.height = activeLevel.rows * step;
+
+      ctx.fillStyle = '#000000';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      for (let r = 0; r < activeLevel.rows; r++) {
+        for (let c = 0; c < activeLevel.cols; c++) {
+          const tileIdx = activeLevel.cells[r][c];
+          if (playMode && tileIdx === 5 && playerRef.current.collected.has(`${r},${c}`)) {
+            continue;
+          }
+          if (playMode && tileIdx === 7) continue; // Hide spawn marker during test
+          const brush = TILE_PALETTE[tileIdx] ?? TILE_PALETTE[0];
+          const tile = charMap.get(brush.charId);
+          const hex = C64_PALETTE[brush.color]?.hex ?? '#FFFFFF';
+          drawCharTileToCanvas(ctx, tile, c * step, r * step, hex, scale);
+        }
+      }
+
+      if (!playMode) {
+        ctx.strokeStyle = 'rgba(255,255,255,0.08)';
+        ctx.lineWidth = 1;
+        for (let c = 1; c < activeLevel.cols; c++) {
+          ctx.beginPath();
+          ctx.moveTo(c * step + 0.5, 0);
+          ctx.lineTo(c * step + 0.5, canvas.height);
+          ctx.stroke();
+        }
+        for (let r = 1; r < activeLevel.rows; r++) {
+          ctx.beginPath();
+          ctx.moveTo(0, r * step + 0.5);
+          ctx.lineTo(canvas.width, r * step + 0.5);
+          ctx.stroke();
+        }
+      } else {
+        // Draw test hero sprite icon
+        const heroTile = charMap.get(0x67); // Stella/Hero
+        drawCharTileToCanvas(
+          ctx,
+          heroTile,
+          playerRef.current.c * step,
+          playerRef.current.r * step,
+          '#94E089',
+          scale
+        );
+      }
+
+      if (playMode) {
+        animId = requestAnimationFrame(render);
+      }
+    };
+    render();
+    return () => cancelAnimationFrame(animId);
+  }, [activeLevel, charMap, playMode, playScore]);
+
+  const levelsAsm = useMemo(() => {
+    const p = activeProject.prefix;
+    const tileCharsLine = TILE_PALETTE.map((t) => `$${t.charId.toString(16).toUpperCase().padStart(2, '0')}`).join(', ');
+    const tileColsLine = TILE_PALETTE.map((t) => `$${t.color.toString(16).toUpperCase().padStart(2, '0')}`).join(', ');
+    const tileFlagsLine = TILE_PALETTE.map((t) => `$${BEHAVIOR_FLAG[t.behavior].toString(16).toUpperCase().padStart(2, '0')}`).join(', ');
+
+    const levelBlocks = levels.map((lvl, idx) => {
+      const n = idx + 1;
+      if (!useRle) {
+        const rows = lvl.cells.map((row) => `    !byte ${row.join(', ')}`).join('\n');
+        return `; ${lvl.name} (${lvl.cols}x${lvl.rows}) - ${lvl.cols * lvl.rows} byte
+${p}_level_${n}_cols = ${lvl.cols}
+${p}_level_${n}_rows = ${lvl.rows}
+${p}_level_${n}_map:
+${rows}`;
+      }
+
+      // RLE encoding: [count, tileId], terminated by $00
+      const flat = lvl.cells.flat();
+      const rlePairs: string[] = [];
+      let i = 0;
+      while (i < flat.length) {
+        const val = flat[i];
+        let count = 1;
+        while (i + count < flat.length && flat[i + count] === val && count < 255) {
+          count++;
+        }
+        rlePairs.push(`${count},${val}`);
+        i += count;
+      }
+      return `; ${lvl.name} (RLE: [ripetizioni, tileId], fine = $00) - ${rlePairs.length * 2 + 1} byte
+${p}_level_${n}_cols = ${lvl.cols}
+${p}_level_${n}_rows = ${lvl.rows}
+${p}_level_${n}_rle:
+    !byte ${rlePairs.join(', ')}, $00`;
+    });
+
+    return `; =============================================================================
+; ${activeProject.title.toUpperCase()} - ${p}_levels.asm
+; =============================================================================
+; Mappe dei livelli e proprieta' di collisione (generato da Level Map Editor).
+; Flag collisione: $01=Solido, $02=Piattaforma, $04=Scala, $08=Gemma, $10=Pericolo
+; =============================================================================
+
+${p}_tile_chars:
+    !byte ${tileCharsLine}
+
+${p}_tile_colors:
+    !byte ${tileColsLine}
+
+${p}_tile_flags:
+    !byte ${tileFlagsLine}
+
+${levelBlocks.join('\n\n')}
+`;
+  }, [activeProject.prefix, activeProject.title, levels, useRle]);
+
+  const handleMousePaint = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    if (playMode) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const col = Math.max(
+      0,
+      Math.min(activeLevel.cols - 1, Math.floor(((e.clientX - rect.left) / rect.width) * activeLevel.cols))
+    );
+    const row = Math.max(
+      0,
+      Math.min(activeLevel.rows - 1, Math.floor(((e.clientY - rect.top) / rect.height) * activeLevel.rows))
+    );
+    paintCell(row, col);
+  };
+
+  const handleSave = () => {
+    onSaveFileToProject(activeProject.id, `${activeProject.prefix}_levels.asm`, levelsAsm);
+    setSavedNotice(true);
+    setTimeout(() => setSavedNotice(false), 1800);
+  };
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-[#2a3347] pb-5">
+        <div>
+          <h2 className="text-2xl font-bold text-white tracking-tight">
+            Editor Mappe dei Livelli (Tilemap & Collisioni)
+          </h2>
+          <p className="text-sm text-[#8b949e] mt-1">
+            Progetta livelli multi-stanza con flag di collisione e testali subito nel browser prima di esportare in <code className="text-[#ffa657]">{activeProject.prefix}_levels.asm</code>.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {!playMode ? (
+            <button
+              type="button"
+              onClick={startPlayTest}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#2ea043] hover:bg-[#3fb950] text-xs font-semibold text-white transition-colors"
+            >
+              <Play className="w-3.5 h-3.5" />
+              Prova Livello
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setPlayMode(false)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#da3633] hover:bg-[#f85149] text-xs font-semibold text-white transition-colors"
+            >
+              <Square className="w-3.5 h-3.5" />
+              Termina Test (Punti: {playScore})
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              navigator.clipboard.writeText(levelsAsm).catch(() => {});
+              setCopied(true);
+              setTimeout(() => setCopied(false), 1500);
+            }}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#2a3347] bg-[#161b26] text-xs font-medium text-[#c9d1d9] hover:text-white"
+          >
+            {copied ? <Check className="w-3.5 h-3.5 text-[#7ee787]" /> : <Copy className="w-3.5 h-3.5" />}
+            {copied ? 'Copiato' : 'Copia ASM'}
+          </button>
+          <button
+            type="button"
+            onClick={() => downloadTextFile(`${activeProject.prefix}_levels.asm`, levelsAsm)}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#2a3347] bg-[#161b26] text-xs font-medium text-[#c9d1d9] hover:text-white"
+          >
+            <Download className="w-3.5 h-3.5" />
+            .asm
+          </button>
+          <button
+            type="button"
+            onClick={handleSave}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#4f6df5] hover:bg-[#627df8] text-xs font-semibold text-white"
+          >
+            <Save className="w-3.5 h-3.5" />
+            {savedNotice ? 'Salvato' : 'Salva nel Progetto'}
+          </button>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        {/* Left: Rooms & Tile Palette */}
+        <aside className="lg:col-span-4 rounded-lg border border-[#2a3347] bg-[#161b26] p-4 space-y-5">
+          {/* Level Selector */}
+          <div className="space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-semibold text-[#8b949e]">Stanze / Livelli ({levels.length})</span>
+              <button
+                type="button"
+                onClick={addLevel}
+                className="inline-flex items-center gap-1 text-xs text-[#79c0ff] hover:text-white"
+              >
+                <Plus className="w-3.5 h-3.5" /> Nuovo Livello
+              </button>
+            </div>
+            <div className="space-y-1">
+              {levels.map((lvl) => (
+                <div
+                  key={lvl.id}
+                  className={`flex items-center justify-between px-2.5 py-1.5 rounded border text-xs ${
+                    lvl.id === activeLevel.id
+                      ? 'bg-[#232d42] border-[#4f6df5] text-white'
+                      : 'bg-[#0d1117] border-[#242c3d] text-[#8b949e]'
+                  }`}
+                >
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPlayMode(false);
+                      setActiveLevelId(lvl.id);
+                    }}
+                    className="flex-1 text-left font-medium"
+                  >
+                    {lvl.name} ({lvl.cols}×{lvl.rows})
+                  </button>
+                  {levels.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={() => deleteLevel(lvl.id)}
+                      className="text-[#8b949e] hover:text-[#f85149] ml-2"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Dimensions & Compression */}
+          <div className="grid grid-cols-2 gap-3 border-t border-[#2a3347] pt-3">
+            <label className="space-y-1 text-xs">
+              <span className="text-[#8b949e]">Dimensioni Griglia</span>
+              <select
+                value={`${activeLevel.cols}x${activeLevel.rows}`}
+                onChange={(e) => {
+                  const [c, r] = e.target.value.split('x').map(Number);
+                  resizeLevel(c, r);
+                }}
+                className="w-full px-2 py-1.5 rounded border border-[#2a3347] bg-[#0d1117] text-xs text-white"
+              >
+                <option value="16x12">16×12 (192 byte)</option>
+                <option value="20x12">20×12 (240 byte)</option>
+                <option value="32x16">32×16 (512 byte)</option>
+                <option value="40x25">40×25 (Schermo intero)</option>
+              </select>
+            </label>
+            <label className="flex items-center gap-2 pt-5 text-xs text-[#c9d1d9] cursor-pointer">
+              <input
+                type="checkbox"
+                checked={useRle}
+                onChange={(e) => setUseRle(e.target.checked)}
+                className="w-4 h-4 accent-[#4f6df5]"
+              />
+              <span>Comprimi RLE</span>
+            </label>
+          </div>
+
+          {/* Tile Palette */}
+          <div className="border-t border-[#2a3347] pt-3 space-y-2">
+            <div className="text-xs font-semibold text-[#8b949e]">
+              Tavolozza Tile & Comportamento
+            </div>
+            <div className="grid grid-cols-2 gap-1.5">
+              {TILE_PALETTE.map((t) => {
+                const tile = charMap.get(t.charId);
+                return (
+                  <button
+                    key={t.tileIdx}
+                    type="button"
+                    onClick={() => setSelectedBrush(t.tileIdx)}
+                    className={`p-2 rounded border text-left flex items-center gap-2.5 transition-colors ${
+                      selectedBrush === t.tileIdx
+                        ? 'bg-[#232d42] border-[#4f6df5] text-white'
+                        : 'bg-[#0d1117] border-[#242c3d] text-[#c9d1d9] hover:border-[#445373]'
+                    }`}
+                  >
+                    <div className="p-1 rounded bg-black shrink-0">
+                      <div className="grid" style={{ gridTemplateColumns: 'repeat(8, 2px)' }}>
+                        {(tile?.pixels ?? Array(8).fill(Array(8).fill(0))).flatMap((row, r) =>
+                          row.map((v: number, c: number) => (
+                            <div
+                              key={`${r}-${c}`}
+                              style={{
+                                width: 2,
+                                height: 2,
+                                backgroundColor: v ? C64_PALETTE[t.color]?.hex ?? '#FFF' : 'transparent',
+                              }}
+                            />
+                          ))
+                        )}
+                      </div>
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-xs font-medium truncate">{t.name}</div>
+                      <div className="text-[10px] font-mono text-[#8b949e]">
+                        ID {t.tileIdx} · {t.behavior}
+                      </div>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </aside>
+
+        {/* Right: Level Grid & Live ACME Preview */}
+        <section
+          className="lg:col-span-8 space-y-4"
+          onMouseUp={() => setIsPainting(false)}
+          onMouseLeave={() => setIsPainting(false)}
+        >
+          <div className="rounded-lg border border-[#2a3347] bg-[#161b26] p-4 space-y-3">
+            <div className="flex items-center justify-between text-xs">
+              <span className="text-[#8b949e]">
+                {playMode
+                  ? 'Modalità Test attiva: usa WASD o Frecce per muoverti, raccogli le gemme ed evita gli spuntoni.'
+                  : `Disegno su ${activeLevel.name} (${activeLevel.cols}×${activeLevel.rows})`}
+              </span>
+              <span className="font-mono text-[#d2a8ff] tabular-nums">
+                {activeLevel.cols * activeLevel.rows} tile
+              </span>
+            </div>
+
+            <div className="rounded-lg border border-[#2a3347] bg-[#05070a] p-3 flex justify-center overflow-x-auto">
+              <canvas
+                ref={canvasRef}
+                onMouseDown={(e) => {
+                  setIsPainting(true);
+                  handleMousePaint(e);
+                }}
+                onMouseMove={(e) => {
+                  if (isPainting) handleMousePaint(e);
+                }}
+                className="max-w-full cursor-crosshair rounded-sm"
+                style={{ imageRendering: 'pixelated' }}
+              />
+            </div>
+          </div>
+
+          <div className="rounded-lg border border-[#2a3347] bg-[#161b26] p-4 space-y-2">
+            <div className="text-xs font-semibold text-white">
+              Anteprima Dati ACME ({useRle ? 'Compresso RLE' : 'Matrice Piatta'})
+            </div>
+            <pre className="p-3 rounded bg-[#0d1117] border border-[#242c3d] font-mono text-[11px] leading-5 text-[#c9d1d9] overflow-auto max-h-48">
+              {levelsAsm}
+            </pre>
+          </div>
+        </section>
+      </div>
+    </div>
+  );
+};
