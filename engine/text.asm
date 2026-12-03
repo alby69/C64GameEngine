@@ -19,6 +19,7 @@
 ;   text_print_at       stampa la stringa alla posizione ZP_ROW/ZP_COL
 ;   text_putc           A = codice schermo: stampa un carattere
 ;   text_print_bcd      A = byte basso, X = byte alto: stampa 4 cifre BCD
+;   text_print_bcd6     A = byte alto, X = medio, Y = basso: stampa 6 cifre BCD
 ;   text_print_dec      A = valore 0-255: stampa 3 cifre decimali
 ;   text_clear_area     A = riga, X = colonna, Y = lunghezza: cancella
 ;   text_set_color      A = colore (0-15) per i caratteri successivi
@@ -212,6 +213,53 @@ text_print_bcd:
     lda ZP_TMP_LO
     and #$0F
     ora #$30                ; unità
+    jsr text_putc
+    rts
+
+; -----------------------------------------------------------------------------
+; text_print_bcd6 - A = byte alto (centinaia/decine di migliaia),
+;                   X = byte medio (migliaia/centinaia), Y = byte basso (decine/unita')
+; Stampa un numero di 6 cifre in formato BCD (es. 000000 - 999999).
+; -----------------------------------------------------------------------------
+text_print_bcd6:
+    sta ZP_TMP4
+    stx ZP_TMP3
+    sty ZP_TMP2
+
+    lda ZP_TMP4
+    lsr
+    lsr
+    lsr
+    lsr
+    ora #$30
+    jsr text_putc
+    lda ZP_TMP4
+    and #$0F
+    ora #$30
+    jsr text_putc
+
+    lda ZP_TMP3
+    lsr
+    lsr
+    lsr
+    lsr
+    ora #$30
+    jsr text_putc
+    lda ZP_TMP3
+    and #$0F
+    ora #$30
+    jsr text_putc
+
+    lda ZP_TMP2
+    lsr
+    lsr
+    lsr
+    lsr
+    ora #$30
+    jsr text_putc
+    lda ZP_TMP2
+    and #$0F
+    ora #$30
     jsr text_putc
     rts
 

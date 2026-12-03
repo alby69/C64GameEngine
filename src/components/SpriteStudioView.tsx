@@ -21,6 +21,7 @@ import {
   downloadTextFile,
   parseSpritesFromAsm,
   spriteGridToAcmeAsm,
+  spriteGridToAcmeMulticolorAsm,
 } from '../utils/c64Utils';
 
 interface SpriteStudioViewProps {
@@ -99,8 +100,12 @@ export const SpriteStudioView: React.FC<SpriteStudioViewProps> = ({
     () => parsedSprites[0]?.pixels ?? createEmptySpriteGrid()
   );
   const [colorId, setColorId] = useState<number>(parsedSprites[0]?.defaultColor ?? 13);
+  const [mcol0Id, setMcol0Id] = useState<number>(15); // $D025 Grigio chiaro
+  const [mcol1Id, setMcol1Id] = useState<number>(2); // $D026 Rosso
+  const [multicolorMode, setMulticolorMode] = useState(false);
+  const [mcBrush, setMcBrush] = useState<0 | 1 | 2 | 3>(2);
   const [bgColorId, setBgColorId] = useState<number>(0);
-  const [isDrawing, setIsDrawing] = useState<0 | 1 | null>(null);
+  const [isDrawing, setIsDrawing] = useState<number | null>(null);
   const [mirrorX, setMirrorX] = useState(false);
   const [animSecondIdx, setAnimSecondIdx] = useState<number>(-1);
   const [animTick, setAnimTick] = useState(false);
@@ -109,10 +114,51 @@ export const SpriteStudioView: React.FC<SpriteStudioViewProps> = ({
   const [savedNotice, setSavedNotice] = useState(false);
 
   useEffect(() => {
+    const first = parsedSprites[0];
+    setSelectedIdx(0);
+    setAnimSecondIdx(-1);
+    setLabel(first?.label ?? `${activeProject.prefix}_sprite_new`);
+    setPixels(first ? first.pixels.map((row) => [...row]) : createEmptySpriteGrid());
+    setColorId(first?.defaultColor ?? 13);
+  }, [activeProject.id]);
+
+  useEffect(() => {
     if (animSecondIdx < 0) return;
     const id = setInterval(() => setAnimTick((t) => !t), 280);
     return () => clearInterval(id);
   }, [animSecondIdx]);
+
+  // Griglia 12x21 derivata o indipendente dai bitpair della griglia 24x21
+  const mcPixels = useMemo(() => {
+    return pixels.map((row) => {
+      const mcRow: number[] = [];
+      for (let c = 0; c < 12; c++) {
+        const bHi = row[c * 2] ? 2 : 0;
+        const bLo = row[c * 2 + 1] ? 1 : 0;
+        mcRow.push(bHi | bLo);
+      }
+      return mcRow;
+    });
+  }, [pixels]);
+
+  const setMulticolorPixel = (r: number, mcCol: number, val: 0 | 1 | 2 | 3) => {
+    const hi = (val >> 1) & 1;
+    const lo = val & 1;
+    setPixels((prev) =>
+      prev.map((row, ri) => {
+        if (ri !== r) return row;
+        const copy = [...row];
+        copy[mcCol * 2] = hi;
+        copy[mcCol * 2 + 1] = lo;
+        if (mirrorX) {
+          const m = 11 - mcCol;
+          copy[m * 2] = hi;
+          copy[m * 2 + 1] = lo;
+        }
+        return copy;
+      })
+    );
+  };
 
   const loadPreset = (idx: number) => {
     const sp = parsedSprites[idx];
@@ -150,12 +196,13 @@ export const SpriteStudioView: React.FC<SpriteStudioViewProps> = ({
   };
 
   const shiftPixels = (dx: number, dy: number) => {
+    const stepX = multicolorMode ? dx * 2 : dx;
     setPixels((prev) => {
       const next = createEmptySpriteGrid();
       for (let r = 0; r < 21; r++) {
         for (let c = 0; c < 24; c++) {
           const sr = r - dy;
-          const sc = c - dx;
+          const sc = c - stepX;
           if (sr >= 0 && sr < 21 && sc >= 0 && sc < 24) {
             next[r][c] = prev[sr][sc];
           }
@@ -166,7 +213,21 @@ export const SpriteStudioView: React.FC<SpriteStudioViewProps> = ({
   };
 
   const flipHorizontal = () => {
-    setPixels((prev) => prev.map((row) => [...row].reverse()));
+    if (!multicolorMode) {
+      setPixels((prev) => prev.map((row) => [...row].reverse()));
+      return;
+    }
+    setPixels((prev) =>
+      prev.map((row) => {
+        const out = Array(24).fill(0);
+        for (let mc = 0; mc < 12; mc++) {
+          const target = 11 - mc;
+          out[target * 2] = row[mc * 2];
+          out[target * 2 + 1] = row[mc * 2 + 1];
+        }
+        return out;
+      })
+    );
   };
 
   const flipVertical = () => {
@@ -181,13 +242,39 @@ export const SpriteStudioView: React.FC<SpriteStudioViewProps> = ({
   const blockHex = `$${(0x80 + blockOffset).toString(16).toUpperCase()}`;
   const addrHex = `$${(0x2000 + blockOffset * 64).toString(16).toUpperCase()}`;
   const colorConst = C64_PALETTE[colorId]?.constant ?? 'COLOR_LIGHTGREEN';
+  const mcol0Const = C64_PALETTE[mcol0Id]?.constant ?? 'COLOR_LIGHTGREY';
+  const mcol1Const = C64_PALETTE[mcol1Id]?.constant ?? 'COLOR_RED';
 
   const generatedAsm = useMemo(
-    () => spriteGridToAcmeAsm(label || 'sprite_custom', pixels, blockOffset),
-    [label, pixels, blockOffset]
+    () =>
+      multicolorMode
+        ? spriteGridToAcmeMulticolorAsm(label || 'sprite_custom', mcPixels, blockOffset)
+        : spriteGridToAcmeAsm(label || 'sprite_custom', pixels, blockOffset),
+    [label, pixels, mcPixels, multicolorMode, blockOffset]
   );
 
-  const usageSnippet = `; Mostra "${label}" (blocco ${blockHex} = ${addrHex} / 64) con sprite_mgr.asm
+  const usageSnippet = multicolorMode
+    ? `; Mostra "${label}" multicolore 12x21 (${blockHex}) con sprite_mgr.asm
+    jsr sprite_alloc         ; A = slot libero (0-7)
+    sta MY_SPR_SLOT
+    ldx #${blockHex}
+    jsr sprite_set_frame
+    lda #${mcol0Const}       ; $D025 comune 0
+    ldx #${mcol1Const}       ; $D026 comune 1
+    jsr sprite_set_mcol_palette
+    lda MY_SPR_SLOT
+    ldx #$01                 ; Attiva bit $D01C
+    jsr sprite_set_mcolor
+    lda MY_SPR_SLOT
+    ldx #${colorConst}       ; $D027 individuale
+    jsr sprite_set_color
+    lda MY_SPR_SLOT
+    ldx #160
+    ldy #140
+    jsr sprite_move
+    lda MY_SPR_SLOT
+    jsr sprite_enable`
+    : `; Mostra "${label}" (blocco ${blockHex} = ${addrHex} / 64) con sprite_mgr.asm
     jsr sprite_alloc         ; A = slot libero (0-7)
     sta MY_SPR_SLOT
     ldx #${blockHex}                 ; Blocco dati di ${label}
@@ -203,7 +290,16 @@ export const SpriteStudioView: React.FC<SpriteStudioViewProps> = ({
     jsr sprite_enable`;
 
   const spriteHex = C64_PALETTE[colorId]?.hex ?? '#94E089';
+  const mcol0Hex = C64_PALETTE[mcol0Id]?.hex ?? '#9F9F9F';
+  const mcol1Hex = C64_PALETTE[mcol1Id]?.hex ?? '#883932';
   const bgHex = C64_PALETTE[bgColorId]?.hex ?? '#000000';
+
+  const getMcColorHex = (pairVal: number) => {
+    if (pairVal === 1) return mcol0Hex;
+    if (pairVal === 2) return spriteHex;
+    if (pairVal === 3) return mcol1Hex;
+    return 'transparent';
+  };
 
   const animPixels =
     animSecondIdx >= 0 && animTick && parsedSprites[animSecondIdx]
@@ -227,7 +323,7 @@ export const SpriteStudioView: React.FC<SpriteStudioViewProps> = ({
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-[#2a3347] pb-5">
         <div>
           <h2 className="text-2xl font-bold text-white tracking-tight">
-            Sprite Studio 24×21 (VIC-II Hires)
+            {multicolorMode ? 'Sprite Studio 12×21 (VIC-II Multicolore $D01C)' : 'Sprite Studio 24×21 (VIC-II Hires)'}
           </h2>
           <p className="text-sm text-[#8b949e] mt-1">
             Disegna nuovi blocchi da 64 byte o modifica gli sprite di{' '}
@@ -346,8 +442,36 @@ export const SpriteStudioView: React.FC<SpriteStudioViewProps> = ({
           </div>
 
           <div className="space-y-2 border-t border-[#2a3347] pt-4">
+            <div className="text-xs font-medium text-[#c9d1d9]">Modalità VIC-II ($D01C)</div>
+            <div className="grid grid-cols-2 gap-1.5">
+              <button
+                type="button"
+                onClick={() => setMulticolorMode(false)}
+                className={`py-1.5 rounded border text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                  !multicolorMode
+                    ? 'bg-[#232d42] border-[#4f6df5] text-white'
+                    : 'bg-[#0d1117] border-[#2a3347] text-[#8b949e] hover:text-white'
+                }`}
+              >
+                Hires 24×21
+              </button>
+              <button
+                type="button"
+                onClick={() => setMulticolorMode(true)}
+                className={`py-1.5 rounded border text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                  multicolorMode
+                    ? 'bg-[#232d42] border-[#4f6df5] text-white'
+                    : 'bg-[#0d1117] border-[#2a3347] text-[#8b949e] hover:text-white'
+                }`}
+              >
+                Multicolore 12×21
+              </button>
+            </div>
+          </div>
+
+          <div className="space-y-2 border-t border-[#2a3347] pt-4">
             <div className="text-xs font-medium text-[#c9d1d9]">
-              Colore Sprite: <span className="text-white">{C64_PALETTE[colorId]?.name}</span>
+              Colore Sprite ($D027): <span className="text-white">{C64_PALETTE[colorId]?.name}</span>
             </div>
             <div className="grid grid-cols-8 gap-1.5">
               {C64_PALETTE.map((c) => (
@@ -364,6 +488,47 @@ export const SpriteStudioView: React.FC<SpriteStudioViewProps> = ({
               ))}
             </div>
           </div>
+
+          {multicolorMode && (
+            <div className="space-y-3 border-t border-[#2a3347] pt-4">
+              <div className="space-y-1.5">
+                <div className="text-xs font-medium text-[#c9d1d9]">
+                  Comune 0 ($D025): <span className="text-white">{C64_PALETTE[mcol0Id]?.name}</span>
+                </div>
+                <div className="grid grid-cols-8 gap-1">
+                  {C64_PALETTE.map((c) => (
+                    <button
+                      key={`mc0-${c.id}`}
+                      type="button"
+                      onClick={() => setMcol0Id(c.id)}
+                      className={`h-4 rounded-sm border ${
+                        mcol0Id === c.id ? 'border-white ring-1 ring-white' : 'border-[#2a3347]'
+                      }`}
+                      style={{ backgroundColor: c.hex }}
+                    />
+                  ))}
+                </div>
+              </div>
+              <div className="space-y-1.5">
+                <div className="text-xs font-medium text-[#c9d1d9]">
+                  Comune 1 ($D026): <span className="text-white">{C64_PALETTE[mcol1Id]?.name}</span>
+                </div>
+                <div className="grid grid-cols-8 gap-1">
+                  {C64_PALETTE.map((c) => (
+                    <button
+                      key={`mc1-${c.id}`}
+                      type="button"
+                      onClick={() => setMcol1Id(c.id)}
+                      className={`h-4 rounded-sm border ${
+                        mcol1Id === c.id ? 'border-white ring-1 ring-white' : 'border-[#2a3347]'
+                      }`}
+                      style={{ backgroundColor: c.hex }}
+                    />
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
 
           <div className="space-y-2 border-t border-[#2a3347] pt-4">
             <div className="text-xs font-medium text-[#c9d1d9]">
@@ -495,43 +660,110 @@ export const SpriteStudioView: React.FC<SpriteStudioViewProps> = ({
             </div>
           </div>
 
-          {/* 24x21 Grid */}
+          {/* Pennello bitpair in modalità multicolore */}
+          {multicolorMode && (
+            <div className="grid grid-cols-4 gap-1.5">
+              {(
+                [
+                  { id: 0, code: '%00', label: 'Trasp', hex: bgHex },
+                  { id: 1, code: '%01', label: 'MCOL0', hex: mcol0Hex },
+                  { id: 2, code: '%10', label: 'Sprite', hex: spriteHex },
+                  { id: 3, code: '%11', label: 'MCOL1', hex: mcol1Hex },
+                ] as const
+              ).map((b) => (
+                <button
+                  key={b.id}
+                  type="button"
+                  onClick={() => setMcBrush(b.id)}
+                  className={`px-2 py-1.5 rounded border text-xs flex items-center gap-1.5 transition-colors ${
+                    mcBrush === b.id
+                      ? 'border-[#4f6df5] bg-[#232d42] text-white'
+                      : 'border-[#2a3347] bg-[#0d1117] text-[#8b949e] hover:text-white'
+                  }`}
+                >
+                  <span
+                    className="w-3 h-3 rounded-sm border border-white/30 shrink-0"
+                    style={{ backgroundColor: b.hex }}
+                  />
+                  <span className="font-mono text-[10px]">{b.code}</span>
+                  <span className="truncate">{b.label}</span>
+                </button>
+              ))}
+            </div>
+          )}
+
+          {/* 24x21 Hires OR 12x21 Multicolor Grid */}
           <div
             className="select-none rounded border border-[#2a3347] p-2 mx-auto"
             style={{ backgroundColor: bgHex }}
           >
-            <div
-              className="grid gap-[1px]"
-              style={{ gridTemplateColumns: 'repeat(24, minmax(0, 1fr))' }}
-            >
-              {pixels.map((row, r) =>
-                row.map((val, c) => (
-                  <div
-                    key={`${r}-${c}`}
-                    onMouseDown={() => {
-                      const nextVal: 0 | 1 = val ? 0 : 1;
-                      setIsDrawing(nextVal);
-                      togglePixel(r, c, nextVal);
-                    }}
-                    onMouseEnter={() => {
-                      if (isDrawing !== null) {
-                        togglePixel(r, c, isDrawing);
-                      }
-                    }}
-                    className={`w-3.5 h-3.5 sm:w-4 sm:h-4 cursor-crosshair ${
-                      c === 7 || c === 15
-                        ? 'border-r border-[#ffffff]/20'
-                        : mirrorX && c === 11
-                        ? 'border-r border-[#4f6df5]/60'
-                        : ''
-                    }`}
-                    style={{
-                      backgroundColor: val ? spriteHex : 'rgba(255,255,255,0.03)',
-                    }}
-                  />
-                ))
-              )}
-            </div>
+            {multicolorMode ? (
+              <div
+                className="grid gap-[1px]"
+                style={{ gridTemplateColumns: 'repeat(12, minmax(0, 1fr))' }}
+              >
+                {mcPixels.map((row, r) =>
+                  row.map((val, c) => (
+                    <div
+                      key={`mc-${r}-${c}`}
+                      onMouseDown={() => {
+                        const target: 0 | 1 | 2 | 3 = val === mcBrush ? 0 : mcBrush;
+                        setIsDrawing(target);
+                        setMulticolorPixel(r, c, target);
+                      }}
+                      onMouseEnter={() => {
+                        if (isDrawing !== null) {
+                          setMulticolorPixel(r, c, (isDrawing & 3) as 0 | 1 | 2 | 3);
+                        }
+                      }}
+                      className={`w-7 h-3.5 sm:w-8 sm:h-4 cursor-crosshair ${
+                        c === 3 || c === 7
+                          ? 'border-r border-[#ffffff]/25'
+                          : mirrorX && c === 5
+                          ? 'border-r border-[#4f6df5]/70'
+                          : ''
+                      }`}
+                      style={{
+                        backgroundColor: val !== 0 ? getMcColorHex(val) : 'rgba(255,255,255,0.03)',
+                      }}
+                    />
+                  ))
+                )}
+              </div>
+            ) : (
+              <div
+                className="grid gap-[1px]"
+                style={{ gridTemplateColumns: 'repeat(24, minmax(0, 1fr))' }}
+              >
+                {pixels.map((row, r) =>
+                  row.map((val, c) => (
+                    <div
+                      key={`${r}-${c}`}
+                      onMouseDown={() => {
+                        const nextVal: 0 | 1 = val ? 0 : 1;
+                        setIsDrawing(nextVal);
+                        togglePixel(r, c, nextVal);
+                      }}
+                      onMouseEnter={() => {
+                        if (isDrawing !== null) {
+                          togglePixel(r, c, (isDrawing ? 1 : 0) as 0 | 1);
+                        }
+                      }}
+                      className={`w-3.5 h-3.5 sm:w-4 sm:h-4 cursor-crosshair ${
+                        c === 7 || c === 15
+                          ? 'border-r border-[#ffffff]/20'
+                          : mirrorX && c === 11
+                          ? 'border-r border-[#4f6df5]/60'
+                          : ''
+                      }`}
+                      style={{
+                        backgroundColor: val ? spriteHex : 'rgba(255,255,255,0.03)',
+                      }}
+                    />
+                  ))
+                )}
+              </div>
+            )}
           </div>
 
           {/* 1x, 2x & A/B Animation Preview */}
@@ -553,30 +785,61 @@ export const SpriteStudioView: React.FC<SpriteStudioViewProps> = ({
             </div>
 
             <div className="flex items-center gap-3">
-              <div className="p-2 rounded border border-[#2a3347]" style={{ backgroundColor: bgHex }}>
-                <div className="grid" style={{ gridTemplateColumns: 'repeat(24, 1px)' }}>
-                  {animPixels.flatMap((row, r) =>
-                    row.map((v, c) => (
-                      <div
-                        key={`p1-${r}-${c}`}
-                        style={{ width: 1, height: 1, backgroundColor: v ? spriteHex : 'transparent' }}
-                      />
-                    ))
-                  )}
-                </div>
-              </div>
-              <div className="p-2 rounded border border-[#2a3347]" style={{ backgroundColor: bgHex }}>
-                <div className="grid" style={{ gridTemplateColumns: 'repeat(24, 2px)' }}>
-                  {animPixels.flatMap((row, r) =>
-                    row.map((v, c) => (
-                      <div
-                        key={`p2-${r}-${c}`}
-                        style={{ width: 2, height: 2, backgroundColor: v ? spriteHex : 'transparent' }}
-                      />
-                    ))
-                  )}
-                </div>
-              </div>
+              {multicolorMode ? (
+                <>
+                  <div className="p-2 rounded border border-[#2a3347]" style={{ backgroundColor: bgHex }}>
+                    <div className="grid" style={{ gridTemplateColumns: 'repeat(12, 2px)' }}>
+                      {mcPixels.flatMap((row, r) =>
+                        row.map((v, c) => (
+                          <div
+                            key={`mc1-${r}-${c}`}
+                            style={{ width: 2, height: 1, backgroundColor: getMcColorHex(v) }}
+                          />
+                        ))
+                      )}
+                    </div>
+                  </div>
+                  <div className="p-2 rounded border border-[#2a3347]" style={{ backgroundColor: bgHex }}>
+                    <div className="grid" style={{ gridTemplateColumns: 'repeat(12, 4px)' }}>
+                      {mcPixels.flatMap((row, r) =>
+                        row.map((v, c) => (
+                          <div
+                            key={`mc2-${r}-${c}`}
+                            style={{ width: 4, height: 2, backgroundColor: getMcColorHex(v) }}
+                          />
+                        ))
+                      )}
+                    </div>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="p-2 rounded border border-[#2a3347]" style={{ backgroundColor: bgHex }}>
+                    <div className="grid" style={{ gridTemplateColumns: 'repeat(24, 1px)' }}>
+                      {animPixels.flatMap((row, r) =>
+                        row.map((v, c) => (
+                          <div
+                            key={`p1-${r}-${c}`}
+                            style={{ width: 1, height: 1, backgroundColor: v ? spriteHex : 'transparent' }}
+                          />
+                        ))
+                      )}
+                    </div>
+                  </div>
+                  <div className="p-2 rounded border border-[#2a3347]" style={{ backgroundColor: bgHex }}>
+                    <div className="grid" style={{ gridTemplateColumns: 'repeat(24, 2px)' }}>
+                      {animPixels.flatMap((row, r) =>
+                        row.map((v, c) => (
+                          <div
+                            key={`p2-${r}-${c}`}
+                            style={{ width: 2, height: 2, backgroundColor: v ? spriteHex : 'transparent' }}
+                          />
+                        ))
+                      )}
+                    </div>
+                  </div>
+                </>
+              )}
             </div>
           </div>
         </section>

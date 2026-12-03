@@ -152,3 +152,51 @@ math_clamp:
     lda ZP_TMP_Y
 .math_clamp_done:
     rts
+
+; -----------------------------------------------------------------------------
+; Vettori unitari a 32 angoli (scala 12) per fisica a 360 gradi
+; Angolo 0 = verso l'alto (0, -12), senso orario ogni 11.25 gradi.
+; -----------------------------------------------------------------------------
+math_tbl_dx32:
+    !byte $00, $02, $05, $07, $08, $0A, $0B, $0C
+    !byte $0C, $0C, $0B, $0A, $08, $07, $05, $02
+    !byte $00, $FE, $FB, $F9, $F8, $F6, $F5, $F4
+    !byte $F4, $F4, $F5, $F6, $F8, $F9, $FB, $FE
+
+math_tbl_dy32:
+    !byte $F4, $F4, $F5, $F6, $F8, $F9, $FB, $FE
+    !byte $00, $02, $05, $07, $08, $0A, $0B, $0C
+    !byte $0C, $0C, $0B, $0A, $08, $07, $05, $02
+    !byte $00, $FE, $FB, $F9, $F8, $F6, $F5, $F4
+
+; -----------------------------------------------------------------------------
+; math_dir32_x / math_dir32_y - A = angolo (0-31) -> A = componente con segno
+; -----------------------------------------------------------------------------
+math_dir32_x:
+    and #$1F
+    tax
+    lda math_tbl_dx32,x
+    rts
+
+math_dir32_y:
+    and #$1F
+    tax
+    lda math_tbl_dy32,x
+    rts
+
+; -----------------------------------------------------------------------------
+; math_abs16 - Converte MATH_RESULT (16 bit con segno) nel valore assoluto
+; -----------------------------------------------------------------------------
+math_abs16:
+    lda MATH_RESULT+1
+    bpl .math_abs16_done
+    sec
+    lda #$00
+    sbc MATH_RESULT
+    sta MATH_RESULT
+    lda #$00
+    sbc MATH_RESULT+1
+    sta MATH_RESULT+1
+.math_abs16_done:
+    rts
+

@@ -2,6 +2,13 @@
 // Mappa forme d'onda e inviluppi ADSR di engine/sid_driver.asm
 
 export type SidWaveform = 'triangle' | 'sawtooth' | 'pulse' | 'noise';
+export type SidFilterMode = 'off' | 'lowpass' | 'bandpass' | 'highpass';
+
+export interface SidFilterConfig {
+  mode: SidFilterMode;
+  cutoff: number;    // 0..2047 ($D415-$D416)
+  resonance: number; // 0..15 ($D417 alto nibble)
+}
 
 export interface SidVoiceConfig {
   waveform: SidWaveform;
@@ -9,6 +16,7 @@ export interface SidVoiceConfig {
   freqLo: number; // 0-255
   ad: number;     // byte AD (alto nibble = Attack 0-15, basso nibble = Decay 0-15)
   sr: number;     // byte SR (alto nibble = Sustain 0-15, basso nibble = Release 0-15)
+  filter?: SidFilterConfig;
 }
 
 const ATTACK_SECONDS = [
@@ -66,7 +74,18 @@ export function playSidVoice(config: SidVoiceConfig, masterVolume = 15, holdSeco
   const stopAt = now + attack + decay + holdSeconds;
   gain.gain.setValueAtTime(Math.max(0.0001, peak * sustainLevel), stopAt);
   gain.gain.exponentialRampToValueAtTime(0.0001, stopAt + release);
-  gain.connect(ctx.destination);
+
+  let dest: AudioNode = ctx.destination;
+  if (config.filter && config.filter.mode !== 'off') {
+    const biquad = ctx.createBiquadFilter();
+    biquad.type = config.filter.mode;
+    const cutoffHz = 80 + (Math.min(2047, Math.max(0, config.filter.cutoff)) / 2047) * 7500;
+    biquad.frequency.setValueAtTime(cutoffHz, now);
+    biquad.Q.setValueAtTime(0.7 + Math.min(15, Math.max(0, config.filter.resonance)) * 0.85, now);
+    biquad.connect(ctx.destination);
+    dest = biquad;
+  }
+  gain.connect(dest);
 
   const hz = sidFreqToHz(config.freqHi, config.freqLo);
 
@@ -97,7 +116,17 @@ export function playSidVoice(config: SidVoiceConfig, masterVolume = 15, holdSeco
   osc.stop(stopAt + release + 0.05);
 }
 
-export function playSidPresetSfx(kind: 'laser' | 'explosion' | 'ufo' | 'blip', masterVolume = 15): void {
+export type SidPresetKind =
+  | 'laser'
+  | 'explosion'
+  | 'ufo'
+  | 'blip'
+  | 'thrust'
+  | 'hyperspace'
+  | 'beat_lo'
+  | 'beat_hi';
+
+export function playSidPresetSfx(kind: SidPresetKind, masterVolume = 15): void {
   const ctx = getAudioContext();
   if (!ctx) return;
   const now = ctx.currentTime;
@@ -122,6 +151,44 @@ export function playSidPresetSfx(kind: 'laser' | 'explosion' | 'ufo' | 'blip', m
       { waveform: 'noise', freqHi: 0x08, freqLo: 0x20, ad: 0x0a, sr: 0x04 },
       masterVolume,
       0.32
+    );
+    return;
+  }
+
+  if (kind === 'thrust') {
+    playSidVoice(
+      { waveform: 'noise', freqHi: 0x06, freqLo: 0x40, ad: 0x04, sr: 0x03 },
+      Math.max(4, Math.floor(masterVolume * 0.55)),
+      0.06
+    );
+    return;
+  }
+
+  if (kind === 'hyperspace') {
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(220, now);
+    osc.frequency.exponentialRampToValueAtTime(980, now + 0.24);
+    gain.gain.setValueAtTime(peak * 0.8, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
+    osc.connect(gain).connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.28);
+    return;
+  }
+
+  if (kind === 'beat_lo' || kind === 'beat_hi') {
+    playSidVoice(
+      {
+        waveform: 'triangle',
+        freqHi: kind === 'beat_lo' ? 0x04 : 0x06,
+        freqLo: kind === 'beat_lo' ? 0x80 : 0x00,
+        ad: 0x04,
+        sr: 0x02,
+      },
+      Math.max(5, Math.floor(masterVolume * 0.7)),
+      0.07
     );
     return;
   }

@@ -241,4 +241,67 @@ VIC_LINE      = $033A     ; Linea di raster usata per la sincronizzazione
 INPUT_JOY1    = $033B     ; Stato grezzo della porta 1 del joystick
 KBD_COUNT     = $033C     ; Contatore di righe per colonna della tastiera (8 byte)
 KBD_ROW       = $0344     ; Riga in cui la colonna e' stata vista (8 byte)
+KBD_MATRIX    = $034C     ; Stato multi-tasto a 8 righe (1 bit per tasto, $034C-$0353)
+
+; Vettori interrupt CPU/KERNAL
+IRQ_VEC_LO    = $0314     ; Vettore IRQ hardware (byte basso)
+IRQ_VEC_HI    = $0315     ; Vettore IRQ hardware (byte alto)
+KERNAL_IRQ    = $EA31     ; Routine IRQ standard del KERNAL
+
+; Variabili estese dell'engine ($0354 - $0365) per collision, scroll, tilemap, music
+COLL_SPR_CACHE = $0354    ; Latch collisioni sprite-sprite ($D01E)
+COLL_BG_CACHE  = $0355    ; Latch collisioni sprite-sfondo ($D01F)
+VIC_SCROLL_X   = $0356    ; Scorrimento fine orizzontale (0-7)
+VIC_SCROLL_Y   = $0357    ; Scorrimento fine verticale (0-7)
+MUS_ENABLED    = $0358    ; Sequenziatore musicale attivo (0/1)
+MUS_PTR_LO     = $0359    ; Puntatore traccia musicale (byte basso)
+MUS_PTR_HI     = $035A    ; Puntatore traccia musicale (byte alto)
+MUS_IDX        = $035B    ; Offset byte corrente nella traccia
+MUS_TIMER      = $035C    ; Frame rimanenti sulla nota corrente
+MUS_SPEED      = $035D    ; Moltiplicatore durata (1-16)
+MUS_WAVE       = $035E    ; Forma d'onda voce musicale (default PULSE)
+TILE_WIDTH     = $035F    ; Larghezza tilemap (colonne)
+TILE_HEIGHT    = $0360    ; Altezza tilemap (righe)
+TILE_CHARS_LO  = $0361    ; Lookup tile->char basso
+TILE_CHARS_HI  = $0362    ; Lookup tile->char alto
+TILE_COLS_LO   = $0363    ; Lookup tile->colore basso
+TILE_COLS_HI   = $0364    ; Lookup tile->colore alto
+RASTER_SPLITS_N  = $0365  ; Numero bande split raster attive (max 16)
+RASTER_SPLIT_IDX = $0366  ; Indice banda corrente nell'IRQ raster
+RASTER_FRM       = $0367  ; Contatore frame incrementato dall'IRQ bande
+RASTER_BASE_CTRL2 = $0368 ; Registro base $D016 (es. $10 multicolor 38 col)
+RASTER_CHAR_BASE_HI = $0369 ; Pagina alta charset RAM (default $30 = $3000)
+
+; -----------------------------------------------------------------------------
+; 8b. TABELLE BANDA RASTER-SPLIT SCROLL ($C110 - $C13F) PER raster_lanes.asm
+; -----------------------------------------------------------------------------
+RASTER_LINES      = $C110 ; 16 byte: linea raster per ogni banda
+RASTER_LANE_MAP   = $C120 ; 16 byte: indice corsia (0-15) oppure $FF (ferma)
+RASTER_SCROLL_VAL = $C130 ; 16 byte: fine scroll X (0-7) per ciascuna corsia
+
+; -----------------------------------------------------------------------------
+; 8. AREA ESTESA LIBERA ($C000 - $C0FF) PER SPRITE MULTIPLEXER (24 SPRITE)
+; -----------------------------------------------------------------------------
+; I 4 KB a $C000-$CFFF non sono toccati da BASIC, KERNAL o VIC-II.
+; Usati da engine/sprite_mux.asm quando ENGINE_USE_SPRITE_MUX = 1.
+; -----------------------------------------------------------------------------
+MUX_MAX       = 24
+MUX_VY        = $C000     ; 24 byte: Y virtuali (non ordinati)
+MUX_VX_LO     = $C018     ; 24 byte: X virtuali byte basso
+MUX_VX_HI     = $C030     ; 24 byte: X virtuali 9° bit (0/1)
+MUX_VBK       = $C048     ; 24 byte: blocco sprite ($80+)
+MUX_VCL       = $C060     ; 24 byte: colore (0-15)
+MUX_IDX       = $C078     ; 24 byte: indici ordinati per Y
+MUX_CY        = $C090     ; 24 byte: Y pubblicati (letti da IRQ)
+MUX_CX_LO     = $C0A8     ; 24 byte: X lo pubblicati
+MUX_CX_HI     = $C0C0     ; 24 byte: X msb pubblicati
+MUX_CBK       = $C0D8     ; 24 byte: blocchi pubblicati
+MUX_CCL       = $C0F0     ; 24 byte: colori pubblicati (fino a $C107)
+MUX_VCOUNT    = $C108     ; numero sprite aggiunti nel frame
+MUX_CN        = $C109     ; numero sprite pubblicati
+MUX_MI        = $C10A     ; indice corrente nel multiplexer raster
+MUX_PH        = $C10B     ; fase IRQ (9 = pronto, 1 = split in corso)
+MUX_LOCK      = $C10C     ; spinlock pubblicazione frame
+MUX_FRM       = $C10D     ; contatore frame incrementato dall'IRQ raster
+
 

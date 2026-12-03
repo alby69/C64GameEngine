@@ -10,6 +10,7 @@ The test drives the game through its public behaviour:
   3. the swarm moves, the HUD shows the score and the lives
   4. the program never crashes (no illegal opcode, no runaway loop)
 """
+import argparse
 import sys
 from typing import Optional, Tuple
 
@@ -105,7 +106,20 @@ class C64:
         return self.mem[0x100 + self.sp]
 
     # ---------------- cpu ----------------
+    def maybe_fire_raster_irq(self):
+        if (self.cycles % 63) == 0:
+            self.raster = (self.raster + 1) & 0xFF
+        if self.i == 0 and (self.mem[0xD01A] & 0x01) and (self.mem[0x0314] or self.mem[0x0315]):
+            if self.raster == self.mem[0xD012]:
+                self.mem[0xD019] |= 0x01
+                self.push(self.pc >> 8)
+                self.push(self.pc & 0xFF)
+                self.push(self.getflags())
+                self.i = 1
+                self.pc = self.mem[0x0314] | (self.mem[0x0315] << 8)
+
     def step(self):
+        self.maybe_fire_raster_irq()
         op = self.mem[self.pc]
         self.pc = (self.pc + 1) & MASK
         self.cycles += 1
@@ -568,47 +582,30 @@ def decode_screen(codes):
     return ''.join(table.get(c, '?') for c in codes)
 
 
-def main():
-    prg = sys.argv[1]
-    c64 = C64(prg)
-    c64.joystick = 0xFF
-    c64.pc = 0x0810
+def run_frames(c64, loop_pc, n, joystick=0xFF, key=None):
+    c64.joystick = joystick
+    c64.kbd_key = key
+    for _ in range(n):
+        steps = 0
+        while True:
+            c64.step()
+            steps += 1
+            if c64.pc == loop_pc:
+                break
+            if steps > 2_000_000:
+                print("FAIL: frame did not complete (runaway loop)")
+                return False
+    return True
 
-    symbols = {}
-    try:
-        with open(sys.argv[2], encoding='utf-8', errors='replace') as fh:
-            for line in fh:
-                if '=' not in line:
-                    continue
-                name = line.split('=')[0].strip()
-                val = line.split('=')[1].split(';')[0].strip()
-                if name and val.startswith('$'):
-                    symbols[name] = int(val[1:], 16)
-    except FileNotFoundError:
-        pass
 
+def test_space_invaders(c64, symbols):
     loop_pc = symbols.get('si_main_loop')
     if loop_pc is None:
         print("FAIL: si_main_loop symbol not found")
         return 1
 
-    def run_frames(n, joystick=0xFF, key=None):
-        c64.joystick = joystick
-        c64.kbd_key = key
-        for _ in range(n):
-            steps = 0
-            while True:
-                c64.step()
-                steps += 1
-                if c64.pc == loop_pc:
-                    break
-                if steps > 2_000_000:
-                    print("FAIL: frame did not complete (runaway loop)")
-                    return False
-        return True
-
     print("== 1. titolo ==")
-    if not run_frames(3):
+    if not run_frames(c64, loop_pc, 3):
         return 1
     title = decode_screen(screen_text(c64.mem, 5, 0, 27))
     press = decode_screen(screen_text(c64.mem, 12, 0, 31))
@@ -617,17 +614,15 @@ def main():
     ok_title = "SPACE INVADERS" in title and "PRESS FIRE" in press
 
     print("== 2. avvio partita (FIRE premuto) ==")
-    # FIRE = bit 4 azzerato (logica invertita del joystick)
-    if not run_frames(3, joystick=0xCF):
+    if not run_frames(c64, loop_pc, 3, joystick=0xCF):
         return 1
     state = c64.mem[0x20]
     print("   stato di gioco:", state, "(1 = in gioco)")
     ok_start = state == 1
 
     print("== 2b. avvio partita con la BARRA SPAZIATRICE ==")
-    # Tasto SPACE = riga 4, colonna 2 della matrice della tastiera
-    c64.mem[0x20] = 0                    # torna allo stato "titolo"
-    if not run_frames(3, key=(4, 2)):
+    c64.mem[0x20] = 0
+    if not run_frames(c64, loop_pc, 3, key=(4, 2)):
         return 1
     state_kbd = c64.mem[0x20]
     print("   stato di gioco:", state_kbd, "(1 = in gioco)")
@@ -635,28 +630,26 @@ def main():
 
     print("== 2c. avvio partita con il joystick in PORTA 1 ==")
     c64.mem[0x20] = 0
-    c64.joystick1 = 0xCF                 # FIRE premuto sulla porta 1
-    if not run_frames(3):
+    c64.joystick1 = 0xCF
+    if not run_frames(c64, loop_pc, 3):
         return 1
     state_joy1 = c64.mem[0x20]
     c64.joystick1 = 0xFF
     print("   stato di gioco:", state_joy1, "(1 = in gioco)")
     ok_start_joy1 = state_joy1 == 1
 
-    print("== 2d. muovimento con la tastiera (tasto A) ==")
+    print("== 2d. movimento con la tastiera (tasto A) ==")
     x0 = c64.mem[0x22]
-    if not run_frames(10, key=(2, 0)):  # 'A' = riga 2, colonna 0
+    if not run_frames(c64, loop_pc, 10, key=(2, 0)):
         return 1
     x1 = c64.mem[0x22]
     print("   X del cannone: %d -> %d" % (x0, x1))
     ok_keys = x1 < x0
 
     print("== 2e. nessun falso comando quando si usa la tastiera ==")
-    # Con la tastiera premuta la porta 1 del joystick non viene letta:
-    # il cannone non deve scivolare da solo.
     x0 = c64.mem[0x22]
-    c64.joystick1 = 0xDF      # falso "sinistra" che arriverebbe dalla porta 1
-    if not run_frames(10, key=(2, 2)):   # tasto 'D' premuto
+    c64.joystick1 = 0xDF
+    if not run_frames(c64, loop_pc, 10, key=(2, 2)):
         return 1
     c64.joystick1 = 0xFF
     x1 = c64.mem[0x22]
@@ -665,8 +658,8 @@ def main():
 
     print("== 2f. movimento col joystick collegato in PORTA 1 ==")
     x0 = c64.mem[0x22]
-    c64.joystick1 = 0xDB       # porta 1: SINISTRA premuta (bit 2 = 0)
-    if not run_frames(10):
+    c64.joystick1 = 0xDB
+    if not run_frames(c64, loop_pc, 10):
         return 1
     c64.joystick1 = 0xFF
     x1 = c64.mem[0x22]
@@ -682,28 +675,25 @@ def main():
 
     print("== 4. movimento dello sciame ==")
     swarm_x = c64.mem[0x2B]
-    if not run_frames(120):
+    if not run_frames(c64, loop_pc, 120):
         return 1
     swarm_x2 = c64.mem[0x2B]
     print("   X sciame: %d -> %d" % (swarm_x, swarm_x2))
     ok_move = swarm_x2 != swarm_x
 
     print("== 5. sparo e collisione ==")
-    # Il proiettile viene generato dal tasto fuoco
-    if not run_frames(2, joystick=0xCF):
+    if not run_frames(c64, loop_pc, 2, joystick=0xCF):
         return 1
     bullet_on = c64.mem[0x25]
     print("   proiettile attivo:", bullet_on)
     ok_shoot = bullet_on == 1
 
     print("== 6. collisione e punteggio ==")
-    # Posiziona il cannone sotto lo sciame e spara: il proiettile deve
-    # colpire un invasore e far salire il punteggio.
     score_before = c64.mem[0x33] | (c64.mem[0x34] << 8)
     for _ in range(4):
-        c64.mem[0x22] = (c64.mem[0x2B] + 8) & 0xFF   # allinea il cannone
-        run_frames(2, joystick=0xCF)                    # tasto fuoco premuto
-        run_frames(30, joystick=0xFF)                   # il proiettile sale
+        c64.mem[0x22] = (c64.mem[0x2B] + 8) & 0xFF
+        run_frames(c64, loop_pc, 2, joystick=0xCF)
+        run_frames(c64, loop_pc, 30, joystick=0xFF)
     score_after = c64.mem[0x33] | (c64.mem[0x34] << 8)
     print("   punteggio BCD: %02X%02X -> %02X%02X" % (
         score_before >> 8, score_before & 0xFF,
@@ -711,7 +701,7 @@ def main():
     ok_score = score_after != score_before
 
     print("== 7. 600 frame di gioco ==")
-    if not run_frames(600):
+    if not run_frames(c64, loop_pc, 600):
         return 1
     print("   punteggio:", decode_screen(screen_text(c64.mem, 1, 2, 4)))
     print("   vite:", decode_screen(screen_text(c64.mem, 24, 9, 1)))
@@ -726,6 +716,172 @@ def main():
     print()
     print("RISULTATO:", "TUTTI I TEST SUPERATI" if ok else "FALLITO")
     return 0 if ok else 1
+
+
+def test_asteroids(c64, symbols):
+    loop_pc = symbols.get('ast_main_loop')
+    if loop_pc is None:
+        print("FAIL: ast_main_loop symbol not found")
+        return 1
+
+    print("== 1. titolo Asteroidi ==")
+    if not run_frames(c64, loop_pc, 3):
+        return 1
+    screen_dump = "".join(decode_screen(screen_text(c64.mem, r, 0, 40)) for r in range(25))
+    ok_title = "ASTEROID" in screen_dump
+    print("   titolo rilevato:", ok_title)
+
+    print("== 2. avvio partita con FIRE ==")
+    if not run_frames(c64, loop_pc, 4, joystick=0xEF):
+        return 1
+    state = c64.mem[symbols.get('AST_STATE', 0x20)]
+    print("   AST_STATE:", state, "(1 = in gioco)")
+    ok_start = state == 1
+
+    print("== 3. rotazione, spinta e multiplexer $C108 ==")
+    ang_before = c64.mem[symbols.get('AST_SANG', 0x22)]
+    if not run_frames(c64, loop_pc, 15, joystick=0xF7):  # RIGHT
+        return 1
+    ang_after = c64.mem[symbols.get('AST_SANG', 0x22)]
+    vcount = c64.mem[symbols.get('MUX_VCOUNT', 0xC108)]
+    print("   angolo nave: %d -> %d, sprite mux attivi: %d" % (ang_before, ang_after, vcount))
+    ok_rot = ang_before != ang_after and vcount >= 1
+
+    print("== 4. 120 frame e nessun opcode illegale ==")
+    if not run_frames(c64, loop_pc, 120):
+        return 1
+    print("   istruzioni eseguite:", c64.cycles)
+
+    ok = ok_title and ok_start and ok_rot
+    print("RISULTATO:", "TUTTI I TEST SUPERATI" if ok else "FALLITO")
+    return 0 if ok else 1
+
+
+def test_frog(c64, symbols):
+    loop_pc = symbols.get('frog_main_loop')
+    if loop_pc is None:
+        print("FAIL: frog_main_loop symbol not found")
+        return 1
+
+    print("== 1. titolo Frog (tilemap_draw_screen) ==")
+    if not run_frames(c64, loop_pc, 3):
+        return 1
+    row4 = decode_screen(screen_text(c64.mem, 4, 0, 40))
+    row23 = decode_screen(screen_text(c64.mem, 23, 0, 40))
+    print("   riga 4 :", row4.strip())
+    print("   riga 23:", row23.strip())
+    ok_title = ("F R O G" in row4) and ("PREMI FUOCO" in row23)
+
+    print("== 2. avvio partita con FIRE ==")
+    if not run_frames(c64, loop_pc, 2, joystick=0xEF):
+        return 1
+    state = c64.mem[symbols.get('FROG_STATE', 0x20)]
+    print("   FROG_STATE:", state, "(1 = in gioco)")
+    ok_start = state == 1
+
+    print("== 3. raster_lanes IRQ e attesa cooldown ==")
+    frm_before = c64.mem[symbols.get('RASTER_FRM', 0x0367)]
+    if not run_frames(c64, loop_pc, 12, joystick=0xFF):
+        return 1
+    frm_after = c64.mem[symbols.get('RASTER_FRM', 0x0367)]
+    print("   RASTER_FRM: %d -> %d" % (frm_before, frm_after))
+    ok_raster = frm_after != frm_before
+
+    print("== 4. salto su (JOY_UP) e punteggio BCD ==")
+    fu_before = c64.mem[symbols.get('FROG_FU', 0x25)]
+    score_before = c64.mem[symbols.get('FROG_SCORE_0', 0x3E)]
+    if not run_frames(c64, loop_pc, 6, joystick=0xFE):
+        return 1
+    if not run_frames(c64, loop_pc, 6, joystick=0xFF):
+        return 1
+    fu_after = c64.mem[symbols.get('FROG_FU', 0x25)]
+    score_after = c64.mem[symbols.get('FROG_SCORE_0', 0x3E)]
+    print("   riga FROG_FU: %d -> %d, FROG_SCORE_0: $%02X -> $%02X" % (
+        fu_before, fu_after, score_before, score_after))
+    ok_hop = (fu_before == 11) and (fu_after == 10) and (score_after == 0x10)
+
+    print("== 5. 120 frame e nessun opcode illegale ==")
+    if not run_frames(c64, loop_pc, 120):
+        return 1
+    print("   istruzioni eseguite:", c64.cycles)
+
+    ok = ok_title and ok_start and ok_raster and ok_hop
+    print("RISULTATO:", "TUTTI I TEST SUPERATI" if ok else "FALLITO")
+    return 0 if ok else 1
+
+
+def test_hello(c64, symbols):
+    loop_pc = symbols.get('hello_loop') or symbols.get('hello_main_loop')
+    if loop_pc is None:
+        print("FAIL: hello_loop symbol not found")
+        return 1
+    if not run_frames(c64, loop_pc, 10):
+        return 1
+    dump = "".join(decode_screen(screen_text(c64.mem, r, 0, 40)) for r in range(25))
+    ok = "CIAO" in dump
+    print("Hello smoke test:", "OK" if ok else "FAIL", "cycles=", c64.cycles)
+    return 0 if ok else 1
+
+
+def test_generic(c64, symbols):
+    loop_sym = next((k for k in symbols if k.endswith('_main_loop') or k.endswith('_loop')), None)
+    if loop_sym is None:
+        print("FAIL: nessuna label *_main_loop o *_loop trovata nei simboli")
+        return 1
+    loop_pc = symbols[loop_sym]
+    if not run_frames(c64, loop_pc, 30):
+        return 1
+    print("Generic smoke test (%s): OK (30 frame, %d cicli)" % (loop_sym, c64.cycles))
+    return 0
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Smoke test 6502 per giochi C64 Game Engine")
+    parser.add_argument("prg", help="Percorso del file .prg compilato")
+    parser.add_argument("symbols", nargs="?", default="", help="File dei simboli ACME (-l)")
+    parser.add_argument("--game", default="auto", help="Slug gioco (auto, space-invaders, asteroids, frog, hello)")
+    args = parser.parse_args()
+
+    c64 = C64(args.prg)
+    c64.joystick = 0xFF
+    c64.pc = 0x0810
+
+    symbols = {}
+    if args.symbols:
+        try:
+            with open(args.symbols, encoding='utf-8', errors='replace') as fh:
+                for line in fh:
+                    if '=' not in line:
+                        continue
+                    name = line.split('=')[0].strip()
+                    val = line.split('=')[1].split(';')[0].strip()
+                    if name and val.startswith('$'):
+                        symbols[name] = int(val[1:], 16)
+        except FileNotFoundError:
+            pass
+
+    game = args.game
+    if game == "auto":
+        if "si_main_loop" in symbols:
+            game = "space-invaders"
+        elif "ast_main_loop" in symbols:
+            game = "asteroids"
+        elif "frog_main_loop" in symbols:
+            game = "frog"
+        elif "hello_loop" in symbols or "hello_main_loop" in symbols:
+            game = "hello"
+        else:
+            game = "generic"
+
+    if game == "space-invaders":
+        return test_space_invaders(c64, symbols)
+    if game == "asteroids":
+        return test_asteroids(c64, symbols)
+    if game == "frog":
+        return test_frog(c64, symbols)
+    if game == "hello":
+        return test_hello(c64, symbols)
+    return test_generic(c64, symbols)
 
 
 if __name__ == "__main__":

@@ -14,6 +14,8 @@
 ;   vic_wait_raster      sincronizza con la linea di raster
 ;   vic_set_raster_line  A = nuova linea di sincronizzazione
 ;   vic_get_raster       A = linea di raster corrente
+;   vic_set_cols_38      A = 1 (38 col) / 0 (40 col), preserva scroll e mcolor
+;   vic_set_char_bitmap  A = codice carattere (0-255), (ZP_SRC) = 8B bitmap UDG
 ; =============================================================================
 
 !src "c64hw.inc"
@@ -53,6 +55,9 @@ vic_init:
     sta VIC_BG_COL1
     sta VIC_BG_COL2
     sta VIC_BG_COL3
+
+    lda #$30
+    sta RASTER_CHAR_BASE_HI
 
     jsr vic_clear_screen
     rts
@@ -125,3 +130,157 @@ vic_wait_raster:
     cmp VIC_LINE
     beq .wait_pass
     rts
+
+; -----------------------------------------------------------------------------
+; vic_enable_raster_irq - A = linea di raster iniziale (0-255)
+; Abilita l'interrupt raster del VIC-II senza toccare i registri dal gioco.
+; -----------------------------------------------------------------------------
+vic_enable_raster_irq:
+    sta VIC_RASTER
+    lda VIC_CTRL_1
+    and #$7F                ; bit 7 a 0: linea raster < 256
+    sta VIC_CTRL_1
+    lda #$01
+    sta VIC_IRQ_STATUS      ; pulisce eventuali richieste pendenti
+    sta VIC_IRQ_MASK        ; abilita interrupt raster (bit 0)
+    rts
+
+; -----------------------------------------------------------------------------
+; vic_set_next_raster - A = prossima linea di raster (0-255)
+; -----------------------------------------------------------------------------
+vic_set_next_raster:
+    sta VIC_RASTER
+    lda VIC_CTRL_1
+    and #$7F
+    sta VIC_CTRL_1
+    rts
+
+; -----------------------------------------------------------------------------
+; vic_ack_raster_irq - conferma la ricezione dell'interrupt raster al VIC-II
+; -----------------------------------------------------------------------------
+vic_ack_raster_irq:
+    lda VIC_IRQ_STATUS
+    sta VIC_IRQ_STATUS
+    rts
+
+; -----------------------------------------------------------------------------
+; vic_set_scroll_x - A = scorrimento fine orizzontale (0-7)
+; Imposta i 3 bit bassi di VIC_CTRL_2 ($D016) preservando CSEL e multicolore.
+; -----------------------------------------------------------------------------
+vic_set_scroll_x:
+    and #$07
+    sta VIC_SCROLL_X
+    lda VIC_CTRL_2
+    and #$F8
+    ora VIC_SCROLL_X
+    sta VIC_CTRL_2
+    rts
+
+; -----------------------------------------------------------------------------
+; vic_set_scroll_y - A = scorrimento fine verticale (0-7)
+; Imposta i 3 bit bassi di VIC_CTRL_1 ($D011) preservando RSEL/DEN/raster MSB.
+; -----------------------------------------------------------------------------
+vic_set_scroll_y:
+    and #$07
+    sta VIC_SCROLL_Y
+    lda VIC_CTRL_1
+    and #$F8
+    ora VIC_SCROLL_Y
+    sta VIC_CTRL_1
+    rts
+
+; -----------------------------------------------------------------------------
+; vic_set_scroll_borders - A = 0: 38 colonne / 24 righe (maschera bordi scroll)
+;                          A = 1: 40 colonne / 25 righe (normale)
+; -----------------------------------------------------------------------------
+vic_set_scroll_borders:
+    beq .vic_narrow_on
+    lda VIC_CTRL_2
+    ora #$08                ; CSEL = 1 (40 colonne)
+    sta VIC_CTRL_2
+    lda VIC_CTRL_1
+    ora #$08                ; RSEL = 1 (25 righe)
+    sta VIC_CTRL_1
+    rts
+.vic_narrow_on:
+    lda VIC_CTRL_2
+    and #$F7                ; CSEL = 0 (38 colonne)
+    sta VIC_CTRL_2
+    lda VIC_CTRL_1
+    and #$F7                ; RSEL = 0 (24 righe)
+    sta VIC_CTRL_1
+    rts
+
+; -----------------------------------------------------------------------------
+; vic_set_charset_3000 - Attiva il set di caratteri custom UDG a $3000 ($D018=$1C)
+; -----------------------------------------------------------------------------
+vic_set_charset_3000:
+    lda #$1C
+    sta VIC_MEM_SETUP
+    lda #$30
+    sta RASTER_CHAR_BASE_HI
+    rts
+
+; -----------------------------------------------------------------------------
+; vic_set_bg_multicolor - Y = 1 abilita multicolore testo ($D016 bit 4) / 0 hires
+;                         A = BG1 ($D022), X = BG2 ($D023)
+; -----------------------------------------------------------------------------
+vic_set_bg_multicolor:
+    sta VIC_BG_COL1
+    stx VIC_BG_COL2
+    tya
+    beq .vic_mcm_off
+    lda VIC_CTRL_2
+    ora #$10
+    sta VIC_CTRL_2
+    rts
+.vic_mcm_off:
+    lda VIC_CTRL_2
+    and #$EF
+    sta VIC_CTRL_2
+    rts
+
+; -----------------------------------------------------------------------------
+; vic_set_cols_38 - A = 1 abilita 38 colonne ($D016 bit 3 = 0), 0 = 40 colonne
+; Preserva il bit multicolore e lo scroll fine orizzontale.
+; -----------------------------------------------------------------------------
+vic_set_cols_38:
+    beq .vic_cols40
+    lda VIC_CTRL_2
+    and #$F7
+    sta VIC_CTRL_2
+    rts
+.vic_cols40:
+    lda VIC_CTRL_2
+    ora #$08
+    sta VIC_CTRL_2
+    rts
+
+; -----------------------------------------------------------------------------
+; vic_set_char_bitmap - A = tile/char ID (0-255), (ZP_SRC) = puntatore a 8 byte
+; Copia 8 byte di definizione grafica nella pagina charset RASTER_CHAR_BASE_HI.
+; -----------------------------------------------------------------------------
+vic_set_char_bitmap:
+    sta ZP_DST
+    lda #$00
+    sta ZP_DST + 1
+    asl ZP_DST
+    rol ZP_DST + 1
+    asl ZP_DST
+    rol ZP_DST + 1
+    asl ZP_DST
+    rol ZP_DST + 1
+    clc
+    lda ZP_DST + 1
+    adc RASTER_CHAR_BASE_HI
+    sta ZP_DST + 1
+    ldy #$07
+.vic_cb_loop:
+    lda (ZP_SRC),y
+    sta (ZP_DST),y
+    dey
+    bpl .vic_cb_loop
+    rts
+
+
+

@@ -14,7 +14,7 @@ import {
   Save,
 } from 'lucide-react';
 import { C64_PALETTE, GameProject } from '../data/c64Catalog';
-import { CharTile, charGridToAcmeBytes } from '../utils/charsetData';
+import { CharTile, FROG_GLYPH_TILES, charGridToAcmeBytes } from '../utils/charsetData';
 import { downloadTextFile } from '../utils/c64Utils';
 
 interface CharsetEditorViewProps {
@@ -43,8 +43,12 @@ export const CharsetEditorView: React.FC<CharsetEditorViewProps> = ({
   const [filterCat, setFilterCat] = useState<'tutti' | CharTile['category']>('grafica');
   const [fgColor, setFgColor] = useState(3);
   const [bgColor, setBgColor] = useState(0);
+  const [bg1Color, setBg1Color] = useState(11);
+  const [bg2Color, setBg2Color] = useState(15);
+  const [multicolorMode, setMulticolorMode] = useState(false);
+  const [mcBrush, setMcBrush] = useState<0 | 1 | 2 | 3>(3);
   const [mirrorX, setMirrorX] = useState(false);
-  const [isDrawing, setIsDrawing] = useState<0 | 1 | null>(null);
+  const [isDrawing, setIsDrawing] = useState<number | null>(null);
   const [copied, setCopied] = useState(false);
   const [savedNotice, setSavedNotice] = useState(false);
 
@@ -56,6 +60,34 @@ export const CharsetEditorView: React.FC<CharsetEditorViewProps> = ({
 
   const fgHex = C64_PALETTE[fgColor]?.hex ?? '#67B6BD';
   const bgHex = C64_PALETTE[bgColor]?.hex ?? '#000000';
+  const bg1Hex = C64_PALETTE[bg1Color]?.hex ?? '#505050';
+  const bg2Hex = C64_PALETTE[bg2Color]?.hex ?? '#9F9F9F';
+
+  const getCharMcColorHex = (pair: number) => {
+    if (pair === 1) return bg1Hex;
+    if (pair === 2) return bg2Hex;
+    if (pair === 3) return fgHex;
+    return 'transparent';
+  };
+
+  const setMulticolorCharPixel = (r: number, mcCol: number, val: 0 | 1 | 2 | 3) => {
+    if (!selectedChar) return;
+    const hi = (val >> 1) & 1;
+    const lo = val & 1;
+    const next = selectedChar.pixels.map((row, ri) => {
+      if (ri !== r) return row;
+      const copy = [...row];
+      copy[mcCol * 2] = hi;
+      copy[mcCol * 2 + 1] = lo;
+      if (mirrorX) {
+        const m = 3 - mcCol;
+        copy[m * 2] = hi;
+        copy[m * 2 + 1] = lo;
+      }
+      return copy;
+    });
+    onUpdateChar(selectedChar.id, next);
+  };
 
   const togglePixel = (r: number, c: number, forceVal?: 0 | 1) => {
     if (!selectedChar) return;
@@ -105,15 +137,52 @@ export const CharsetEditorView: React.FC<CharsetEditorViewProps> = ({
     setSelectedId(nextId);
   };
 
+  const handleLoadFrogTiles = () => {
+    const existingIds = new Set(charset.map((c) => c.id));
+    for (const tile of FROG_GLYPH_TILES) {
+      const pixelsCopy = tile.pixels.map((r) => [...r]);
+      if (existingIds.has(tile.id)) {
+        onUpdateChar(tile.id, pixelsCopy, tile.label);
+      } else {
+        onAddChar({ ...tile, pixels: pixelsCopy });
+      }
+    }
+    setMulticolorMode(true);
+    setBgColor(0);
+    setBg1Color(6);
+    setBg2Color(9);
+    setFgColor(7);
+    setFilterCat('grafica');
+    setSelectedId(65);
+  };
+
   const customGraphics = charset.filter((c) => c.category === 'grafica');
   const charsetAsm = useMemo(() => {
-    const header = `; =============================================================================
+    const bg1Const = C64_PALETTE[bg1Color]?.constant ?? 'COLOR_DARKGREY';
+    const bg2Const = C64_PALETTE[bg2Color]?.constant ?? 'COLOR_LIGHTGREY';
+    const header = multicolorMode
+      ? `; =============================================================================
+; ${activeProject.title.toUpperCase()} - ${activeProject.prefix}_charset.asm
+; =============================================================================
+; Set di caratteri 4x8 Multicolore (UDG) per il VIC-II a $3000 ($D016 bit 4).
+; Bitpair: %00=Sfondo ($D021), %01=BG1 ($D022), %10=BG2 ($D023), %11=Color RAM
+; Per attivarlo dopo vic_init:
+;   jsr vic_set_charset_3000
+;   lda #${bg1Const}
+;   ldx #${bg2Const}
+;   ldy #$01
+;   jsr vic_set_bg_multicolor
+; =============================================================================
+* = $3000 + ($60 * 8)
+
+${activeProject.prefix}_custom_tiles:
+`
+      : `; =============================================================================
 ; ${activeProject.title.toUpperCase()} - ${activeProject.prefix}_charset.asm
 ; =============================================================================
 ; Set di caratteri 8x8 ridefiniti (UDG) per il VIC-II a $3000.
 ; Per attivarlo dopo vic_init:
-;   lda #$1C               ; Screen RAM a $0400, Charset a $3000
-;   sta VIC_MEM_SETUP
+;   jsr vic_set_charset_3000 ; Screen RAM a $0400, Charset a $3000
 ; =============================================================================
 * = $3000 + ($60 * 8)
 
@@ -121,7 +190,7 @@ ${activeProject.prefix}_custom_tiles:
 `;
     const body = customGraphics.map(charGridToAcmeBytes).join('\n');
     return `${header}${body}\n`;
-  }, [activeProject.prefix, activeProject.title, customGraphics]);
+  }, [activeProject.prefix, activeProject.title, customGraphics, multicolorMode, bg1Color, bg2Color]);
 
   const handleCopy = () => {
     navigator.clipboard.writeText(charsetAsm).catch(() => {});
@@ -147,6 +216,13 @@ ${activeProject.prefix}_custom_tiles:
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={handleLoadFrogTiles}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#2a3347] bg-[#161b26] text-xs font-medium text-[#7ee787] hover:border-[#4f6df5] transition-colors whitespace-nowrap shrink-0"
+          >
+            Carica Tile Frog
+          </button>
           <button
             type="button"
             onClick={handleAddCustomChar}
@@ -204,25 +280,73 @@ ${activeProject.prefix}_custom_tiles:
                     : 'border-[#242c3d] bg-[#0d1117] hover:border-[#445373]'
                 }`}
               >
-                <div className="grid" style={{ gridTemplateColumns: 'repeat(8, 3px)' }}>
-                  {tile.pixels.flatMap((row, r) =>
-                    row.map((v, c) => (
-                      <div
-                        key={`${r}-${c}`}
-                        style={{
-                          width: 3,
-                          height: 3,
-                          backgroundColor: v ? fgHex : 'transparent',
-                        }}
-                      />
-                    ))
-                  )}
-                </div>
+                {multicolorMode ? (
+                  <div className="grid" style={{ gridTemplateColumns: 'repeat(4, 6px)' }}>
+                    {tile.pixels.flatMap((row, r) =>
+                      [0, 1, 2, 3].map((mc) => {
+                        const pair = ((row[mc * 2] ? 2 : 0) | (row[mc * 2 + 1] ? 1 : 0)) as 0 | 1 | 2 | 3;
+                        return (
+                          <div
+                            key={`${r}-mc-${mc}`}
+                            style={{
+                              width: 6,
+                              height: 3,
+                              backgroundColor: pair ? getCharMcColorHex(pair) : 'transparent',
+                            }}
+                          />
+                        );
+                      })
+                    )}
+                  </div>
+                ) : (
+                  <div className="grid" style={{ gridTemplateColumns: 'repeat(8, 3px)' }}>
+                    {tile.pixels.flatMap((row, r) =>
+                      row.map((v, c) => (
+                        <div
+                          key={`${r}-${c}`}
+                          style={{
+                            width: 3,
+                            height: 3,
+                            backgroundColor: v ? fgHex : 'transparent',
+                          }}
+                        />
+                      ))
+                    )}
+                  </div>
+                )}
                 <span className="text-[10px] font-mono text-[#8b949e] tabular-nums">
                   ${tile.id.toString(16).toUpperCase().padStart(2, '0')}
                 </span>
               </button>
             ))}
+          </div>
+
+          <div className="border-t border-[#2a3347] pt-3 space-y-2">
+            <div className="text-xs font-medium text-[#c9d1d9]">Modalità Caratteri ($D016)</div>
+            <div className="grid grid-cols-2 gap-1.5">
+              <button
+                type="button"
+                onClick={() => setMulticolorMode(false)}
+                className={`py-1.5 rounded border text-xs font-medium whitespace-nowrap shrink-0 ${
+                  !multicolorMode
+                    ? 'bg-[#232d42] border-[#4f6df5] text-white'
+                    : 'bg-[#0d1117] border-[#2a3347] text-[#8b949e] hover:text-white'
+                }`}
+              >
+                Hires 8×8
+              </button>
+              <button
+                type="button"
+                onClick={() => setMulticolorMode(true)}
+                className={`py-1.5 rounded border text-xs font-medium whitespace-nowrap shrink-0 ${
+                  multicolorMode
+                    ? 'bg-[#232d42] border-[#4f6df5] text-white'
+                    : 'bg-[#0d1117] border-[#2a3347] text-[#8b949e] hover:text-white'
+                }`}
+              >
+                Multicolore 4×8
+              </button>
+            </div>
           </div>
 
           <div className="border-t border-[#2a3347] pt-3 space-y-2">
@@ -243,6 +367,43 @@ ${activeProject.prefix}_custom_tiles:
               ))}
             </div>
           </div>
+
+          {multicolorMode && (
+            <div className="grid grid-cols-2 gap-3 border-t border-[#2a3347] pt-3">
+              <div className="space-y-1.5">
+                <div className="text-[11px] font-medium text-[#c9d1d9]">BG1 ($D022)</div>
+                <div className="grid grid-cols-8 gap-1">
+                  {C64_PALETTE.map((c) => (
+                    <button
+                      key={`cbg1-${c.id}`}
+                      type="button"
+                      onClick={() => setBg1Color(c.id)}
+                      className={`h-4 rounded-sm border ${
+                        bg1Color === c.id ? 'border-white ring-1 ring-white' : 'border-[#2a3347]'
+                      }`}
+                      style={{ backgroundColor: c.hex }}
+                    />
+                  ))}
+                </div>
+              </div>
+              <div className="space-y-1.5">
+                <div className="text-[11px] font-medium text-[#c9d1d9]">BG2 ($D023)</div>
+                <div className="grid grid-cols-8 gap-1">
+                  {C64_PALETTE.map((c) => (
+                    <button
+                      key={`cbg2-${c.id}`}
+                      type="button"
+                      onClick={() => setBg2Color(c.id)}
+                      className={`h-4 rounded-sm border ${
+                        bg2Color === c.id ? 'border-white ring-1 ring-white' : 'border-[#2a3347]'
+                      }`}
+                      style={{ backgroundColor: c.hex }}
+                    />
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
 
           <div className="border-t border-[#2a3347] pt-3 space-y-2">
             <div className="text-xs font-medium text-[#c9d1d9]">
@@ -340,27 +501,80 @@ ${activeProject.prefix}_custom_tiles:
             </button>
           </div>
 
-          {/* 8x8 Grid */}
-          <div className="mx-auto p-3 rounded border border-[#2a3347]" style={{ backgroundColor: bgHex }}>
-            <div className="grid gap-1" style={{ gridTemplateColumns: 'repeat(8, minmax(0, 1fr))' }}>
-              {selectedChar?.pixels.map((row, r) =>
-                row.map((val, c) => (
-                  <div
-                    key={`${r}-${c}`}
-                    onMouseDown={() => {
-                      const nextVal: 0 | 1 = val ? 0 : 1;
-                      setIsDrawing(nextVal);
-                      togglePixel(r, c, nextVal);
-                    }}
-                    onMouseEnter={() => {
-                      if (isDrawing !== null) togglePixel(r, c, isDrawing);
-                    }}
-                    className="w-7 h-7 sm:w-8 sm:h-8 rounded-sm cursor-crosshair"
-                    style={{ backgroundColor: val ? fgHex : 'rgba(255,255,255,0.05)' }}
-                  />
-                ))
-              )}
+          {multicolorMode && (
+            <div className="grid grid-cols-4 gap-1.5">
+              {(
+                [
+                  { id: 0, code: '%00', label: 'BG0', hex: bgHex },
+                  { id: 1, code: '%01', label: 'BG1', hex: bg1Hex },
+                  { id: 2, code: '%10', label: 'BG2', hex: bg2Hex },
+                  { id: 3, code: '%11', label: 'Char', hex: fgHex },
+                ] as const
+              ).map((b) => (
+                <button
+                  key={b.id}
+                  type="button"
+                  onClick={() => setMcBrush(b.id)}
+                  className={`px-2 py-1.5 rounded border text-xs flex items-center gap-1.5 transition-colors ${
+                    mcBrush === b.id
+                      ? 'border-[#4f6df5] bg-[#232d42] text-white'
+                      : 'border-[#2a3347] bg-[#0d1117] text-[#8b949e] hover:text-white'
+                  }`}
+                >
+                  <span className="w-3 h-3 rounded-sm border border-white/30 shrink-0" style={{ backgroundColor: b.hex }} />
+                  <span className="font-mono text-[10px]">{b.code}</span>
+                  <span>{b.label}</span>
+                </button>
+              ))}
             </div>
+          )}
+
+          {/* 8x8 Hires OR 4x8 Multicolor Grid */}
+          <div className="mx-auto p-3 rounded border border-[#2a3347]" style={{ backgroundColor: bgHex }}>
+            {multicolorMode ? (
+              <div className="grid gap-1" style={{ gridTemplateColumns: 'repeat(4, minmax(0, 1fr))' }}>
+                {selectedChar?.pixels.map((row, r) =>
+                  [0, 1, 2, 3].map((mcCol) => {
+                    const pair = ((row[mcCol * 2] ? 2 : 0) | (row[mcCol * 2 + 1] ? 1 : 0)) as 0 | 1 | 2 | 3;
+                    return (
+                      <div
+                        key={`cmc-${r}-${mcCol}`}
+                        onMouseDown={() => {
+                          const target: 0 | 1 | 2 | 3 = pair === mcBrush ? 0 : mcBrush;
+                          setIsDrawing(target);
+                          setMulticolorCharPixel(r, mcCol, target);
+                        }}
+                        onMouseEnter={() => {
+                          if (isDrawing !== null) setMulticolorCharPixel(r, mcCol, (isDrawing & 3) as 0 | 1 | 2 | 3);
+                        }}
+                        className="w-14 h-7 sm:w-16 sm:h-8 rounded-sm cursor-crosshair"
+                        style={{ backgroundColor: pair ? getCharMcColorHex(pair) : 'rgba(255,255,255,0.05)' }}
+                      />
+                    );
+                  })
+                )}
+              </div>
+            ) : (
+              <div className="grid gap-1" style={{ gridTemplateColumns: 'repeat(8, minmax(0, 1fr))' }}>
+                {selectedChar?.pixels.map((row, r) =>
+                  row.map((val, c) => (
+                    <div
+                      key={`${r}-${c}`}
+                      onMouseDown={() => {
+                        const nextVal: 0 | 1 = val ? 0 : 1;
+                        setIsDrawing(nextVal);
+                        togglePixel(r, c, nextVal);
+                      }}
+                      onMouseEnter={() => {
+                        if (isDrawing !== null) togglePixel(r, c, (isDrawing ? 1 : 0) as 0 | 1);
+                      }}
+                      className="w-7 h-7 sm:w-8 sm:h-8 rounded-sm cursor-crosshair"
+                      style={{ backgroundColor: val ? fgHex : 'rgba(255,255,255,0.05)' }}
+                    />
+                  ))
+                )}
+              </div>
+            )}
           </div>
 
           <div className="flex items-center justify-between text-xs text-[#8b949e]">
@@ -400,18 +614,38 @@ ${activeProject.prefix}_custom_tiles:
             </div>
             <div className="p-2 rounded border border-[#2a3347]" style={{ backgroundColor: bgHex }}>
               <div className="grid" style={{ gridTemplateColumns: 'repeat(3, 16px)' }}>
-                {Array.from({ length: 9 }).map((_, tileIdx) => (
-                  <div key={tileIdx} className="grid" style={{ gridTemplateColumns: 'repeat(8, 2px)' }}>
-                    {selectedChar?.pixels.flatMap((row, r) =>
-                      row.map((v, c) => (
-                        <div
-                          key={`${tileIdx}-${r}-${c}`}
-                          style={{ width: 2, height: 2, backgroundColor: v ? fgHex : 'transparent' }}
-                        />
-                      ))
-                    )}
-                  </div>
-                ))}
+                {Array.from({ length: 9 }).map((_, tileIdx) =>
+                  multicolorMode ? (
+                    <div key={tileIdx} className="grid" style={{ gridTemplateColumns: 'repeat(4, 4px)' }}>
+                      {selectedChar?.pixels.flatMap((row, r) =>
+                        [0, 1, 2, 3].map((mc) => {
+                          const pair = ((row[mc * 2] ? 2 : 0) | (row[mc * 2 + 1] ? 1 : 0)) as 0 | 1 | 2 | 3;
+                          return (
+                            <div
+                              key={`${tileIdx}-${r}-${mc}`}
+                              style={{
+                                width: 4,
+                                height: 2,
+                                backgroundColor: pair ? getCharMcColorHex(pair) : 'transparent',
+                              }}
+                            />
+                          );
+                        })
+                      )}
+                    </div>
+                  ) : (
+                    <div key={tileIdx} className="grid" style={{ gridTemplateColumns: 'repeat(8, 2px)' }}>
+                      {selectedChar?.pixels.flatMap((row, r) =>
+                        row.map((v, c) => (
+                          <div
+                            key={`${tileIdx}-${r}-${c}`}
+                            style={{ width: 2, height: 2, backgroundColor: v ? fgHex : 'transparent' }}
+                          />
+                        ))
+                      )}
+                    </div>
+                  )
+                )}
               </div>
             </div>
           </div>

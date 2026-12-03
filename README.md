@@ -35,17 +35,26 @@ Ogni modulo fa **una sola cosa** e non sa nulla del gioco che lo usa.
 
 | Modulo | API | Note |
 |---|---|---|
-| `engine/c64hw.inc` | — | Costanti hardware pure (VIC-II, SID, CIA 1) |
-| `engine/vic_driver.asm` | `vic_init`, `vic_set_border`, `vic_set_bg`, `vic_clear_screen`, `vic_wait_raster`, `vic_set_raster_line` | Driver video |
-| `engine/sid_driver.asm` | `sid_init`, `sid_play_note`, `sid_play_sfx`, `sid_set_wave`, `sid_set_adsr`, `sid_stop_voice`, `sid_mute`, `sid_tick` | Driver audio (3 voci) |
-| `engine/sprite_mgr.asm` | `sprite_init`, `sprite_alloc`, `sprite_free`, `sprite_move`, `sprite_set_msb`, `sprite_enable`, `sprite_disable`, `sprite_set_color`, `sprite_set_frame` | Gestione sprite hardware |
-| `engine/input.asm` | `input_init`, `input_read_joy`, `input_read_kbd`, `input_is_pressed`, `input_key_pressed`, `input_debounce` | Joystick e tastiera |
-| `engine/text.asm` | `text_init`, `text_gotoxy`, `text_print`, `text_print_at`, `text_putc`, `text_print_bcd`, `text_print_dec`, `text_clear_area`, `text_set_color` | Rendering PETSCII |
-| `engine/math.asm` | `math_mul8`, `math_div8`, `math_rand`, `math_abs`, `math_clamp` | Utility 8/16 bit |
+| `engine/c64hw.inc` | — | Costanti hardware pure (VIC-II, SID, CIA 1, RAM `$C000` mux) |
+| `engine/vic_driver.asm` | `vic_init`, `vic_set_border`, `vic_set_bg`, `vic_clear_screen`, `vic_wait_raster`, `vic_enable_raster_irq`, `vic_set_scroll_x/y`, `vic_set_cols_38`, `vic_set_charset_3000`, `vic_set_char_bitmap`, `vic_set_bg_multicolor` | Driver video, scrolling, UDG `$3000` e raster IRQ |
+| `engine/sid_driver.asm` | `sid_init`, `sid_play_note`, `sid_play_sfx`, `sid_set_wave`, `sid_set_adsr`, `sid_stop_voice`, `sid_mute`, `sid_tick` | Driver audio (3 voci + 8 SFX) |
+| `engine/sprite_mgr.asm` | `sprite_init`, `sprite_alloc`, `sprite_free`, `sprite_move`, `sprite_set_msb`, `sprite_enable`, `sprite_disable`, `sprite_set_color`, `sprite_set_frame`, `sprite_set_mcolor`, `sprite_set_mcol_palette` | Gestione sprite hardware hires & multicolor |
+| `engine/sprite_mux.asm` | `mux_init`, `mux_begin_frame`, `mux_add_sprite`, `mux_publish`, `mux_irq_handler` | Multiplexer raster (24 sprite virtuali, opzionale `!ifdef`) |
+| `engine/raster_lanes.asm` | `raster_lanes_setup`, `raster_lanes_init`, `raster_lanes_set_scroll`, `raster_lanes_reset_scroll`, `raster_lanes_wait_frame` | Sequenziatore IRQ split `$D016` per 16 corsie (opzionale `!ifdef`) |
+| `engine/tilemap.asm` | `tilemap_draw_screen`, `tilemap_unpack_rle`, `tilemap_set_lookup`, `tilemap_render_grid`, `tilemap_fill_row`, `tilemap_copy_row`, `tilemap_plot` | Mappa schermate 40×25 e decompressore RLE (opzionale `!ifdef`) |
+| `engine/collision.asm` | `coll_poll_hw`, `coll_sprite_hit`, `coll_bg_hit`, `coll_check_aabb`, `coll_check_toroidal` | Hitbox AABB, toroidali e latch `$D01E`/`$D01F` (opzionale `!ifdef`) |
+| `engine/music_player.asm` | `mus_init`, `mus_start`, `mus_stop`, `mus_tick` | Sequenziatore 50 Hz su Voce 2 SID (opzionale `!ifdef`) |
+| `engine/input.asm` | `input_init`, `input_read_joy`, `input_read_joy_any`, `input_read_kbd`, `input_is_pressed`, `input_key_pressed`, `input_key_matrix`, `input_debounce` | Joystick e matrice multi-tasto |
+| `engine/text.asm` | `text_init`, `text_gotoxy`, `text_print`, `text_print_at`, `text_putc`, `text_print_bcd`, `text_print_bcd6`, `text_print_dec`, `text_clear_area`, `text_set_color` | Rendering PETSCII (BCD 4/6 cifre) |
+| `engine/math.asm` | `math_mul8`, `math_div8`, `math_rand`, `math_abs`, `math_abs16`, `math_clamp`, `math_dir32_x`, `math_dir32_y` | Utility 8/16 bit e trigonometria 32 angoli |
+
+I giochi inclusi in `games/`: `space-invaders`, `asteroids` (con multiplexer 24 sprite), `frog` (9 corsie raster + charset `$3000`) e `hello`.
 
 Documentazione: [`docs/api_reference.md`](docs/api_reference.md) ·
 [`docs/memory_map.md`](docs/memory_map.md) ·
-[`docs/getting_started.md`](docs/getting_started.md)
+[`docs/getting_started.md`](docs/getting_started.md) ·
+[`games/asteroids/README.md`](games/asteroids/README.md) ·
+[`games/frog/README.md`](games/frog/README.md)
 
 ---
 
@@ -221,6 +230,7 @@ collisioni, punteggio):
 
 ```bash
 make test           # oppure scripts\build-game.bat -test
+make test-all       # compila e verifica space-invaders, asteroids, frog e hello
 ```
 
 ---
@@ -378,12 +388,17 @@ C64GameEngine/
 ├── engine/                   # LIBRERIA RIUTILIZZABILE (Assembly 6502)
 │   ├── engine.asm            # punto di ingresso: include i moduli
 │   ├── c64hw.inc             # costanti hardware C64 + zero page
-│   ├── vic_driver.asm        # driver video VIC-II
+│   ├── vic_driver.asm        # driver video VIC-II e scrolling hardware
 │   ├── sid_driver.asm        # driver audio SID
-│   ├── sprite_mgr.asm        # gestione sprite generica
-│   ├── input.asm             # joystick e tastiera
-│   ├── text.asm              # renderer PETSCII
-│   └── math.asm              # utility matematiche
+│   ├── sprite_mgr.asm        # gestione sprite generica (hires & multicolor)
+│   ├── sprite_mux.asm        # multiplexer raster 24 sprite (!ifdef)
+│   ├── raster_lanes.asm      # sequenziatore split scroll per corsia (!ifdef)
+│   ├── tilemap.asm           # mappe 40x25, righe e decompressore RLE (!ifdef)
+│   ├── collision.asm         # collisioni AABB, toroidali e $D01E (!ifdef)
+│   ├── music_player.asm      # sequenziatore Voce 2 SID 50 Hz (!ifdef)
+│   ├── input.asm             # joystick e tastiera multi-tasto
+│   ├── text.asm              # renderer PETSCII (BCD 4/6 cifre)
+│   └── math.asm              # utility matematiche e dir32
 │
 ├── games/
 │   ├── space-invaders/       # GIOCO DI ESEMPIO (completo)
@@ -393,6 +408,20 @@ C64GameEngine/
 │   │   ├── si_invaders.asm   # logica sciame e bombe
 │   │   ├── si_hud.asm        # HUD, punteggio, vite
 │   │   └── si_sprites.asm    # dati grafici degli sprite
+│   ├── asteroids/            # ARCADE 360° CON MULTIPLEXER 24 SPRITE
+│   │   ├── ast_main.asm      # entry point, IRQ mux, wave & collisioni
+│   │   ├── ast_config.inc    # costanti fisiche 10.6 e zero page
+│   │   ├── ast_player.asm    # nave 32 angoli, sparo, iperspazio
+│   │   ├── ast_world.asm     # 12 asteroidi, UFO e particelle
+│   │   ├── ast_hud.asm       # HUD, battito SID dinamico, titolo
+│   │   └── ast_sprites.asm   # 44 blocchi sprite hires ($2000-$2AFF)
+│   ├── frog/                 # FROGGER CON 11 BANDE RASTER & CHARSET $3000
+│   │   ├── frog_main.asm     # entry point, stato partita, salti & collisioni
+│   │   ├── frog_config.inc   # costanti corsie, zero page & anelli $C200-$C828
+│   │   ├── frog_sprites.asm  # 12 blocchi sprite rana ($2000-$22FF)
+│   │   ├── frog_charset.asm  # charset UDG multicolore ($3000-$345F)
+│   │   ├── frog_screens.asm  # schermata TITOLO 40x25 e mappa 9 corsie
+│   │   └── frog_hud.asm      # HUD 6 cifre BCD, timer 12 tacche, 5 tane
 │   └── hello/                # GIOCO MINIMALE (modello di partenza)
 │       ├── hello_main.asm    # 30 righe: video + testo dell'engine
 │       └── hello_config.inc  # costanti del gioco

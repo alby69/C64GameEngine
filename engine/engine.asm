@@ -25,3 +25,26 @@
 !src "input.asm"
 !src "text.asm"
 !src "math.asm"
+
+!ifdef ENGINE_USE_SPRITE_MUX {
+    !src "sprite_mux.asm"
+}
+
+!ifdef ENGINE_USE_TILEMAP {
+    !src "tilemap.asm"
+}
+
+!ifdef ENGINE_USE_COLLISION {
+    !src "collision.asm"
+}
+
+!ifdef ENGINE_USE_MUSIC {
+    !src "music_player.asm"
+}
+
+!ifdef ENGINE_USE_RASTER_LANES {
+    !src "raster_lanes.asm"
+}
+
+
+

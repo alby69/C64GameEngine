@@ -1,7 +1,18 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Maximize2, Minimize2, Monitor, Play, RotateCcw, Square, Volume2, VolumeX } from 'lucide-react';
-import { C64_PALETTE, GameProject, SI_SPRITES_RAW } from '../data/c64Catalog';
+import { AST_SPRITES_RAW, C64_PALETTE, FROG_SPRITES_RAW, GameProject, SI_SPRITES_RAW } from '../data/c64Catalog';
 import { ParsedSprite, parseSpritesFromAsm } from '../utils/c64Utils';
+import {
+  FROG_BAYC,
+  FROG_BSPD,
+  FROG_DIRR,
+  FROG_GLYPH_BYTES,
+  FROG_LANEDEF,
+  FROG_LCOLR,
+  FROG_TURTLE_FRAMES,
+  buildFrogTitleGrid,
+  drawMulticolorCharCell,
+} from '../utils/frogPresets';
 import { playSidPresetSfx } from '../utils/sidAudio';
 
 export interface LiveHardwareState {
@@ -29,14 +40,70 @@ interface C64MonitorProps {
 interface Bunker {
   x: number;
   y: number;
-  grid: number[][]; // 12 rows x 22 cols (2px per cell -> 44x24px)
+  grid: number[][];
 }
 
 interface Explosion {
   x: number;
   y: number;
   ttl: number;
+  maxTtl: number;
   color: string;
+}
+
+interface AsteroidEntity {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  size: 0 | 1 | 2 | 3;
+  variant: number;
+}
+
+interface AstBullet {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  life: number;
+  fromUfo: boolean;
+}
+
+// 32 direction vectors (scale 12), clockwise from straight up (0)
+const TX32 = [
+  0, 2, 5, 7, 8, 10, 11, 12, 12, 12, 11, 10, 8, 7, 5, 2,
+  0, -2, -5, -7, -8, -10, -11, -12, -12, -12, -11, -10, -8, -7, -5, -2,
+];
+const TY32 = [
+  -12, -12, -11, -10, -8, -7, -5, -2, 0, 2, 5, 7, 8, 10, 11, 12,
+  12, 12, 11, 10, 8, 7, 5, 2, 0, -2, -5, -7, -8, -10, -11, -12,
+];
+
+const PWX = 20480;
+const PWY = 12800;
+const AST_RADII = [0, 5, 8, 12];
+
+function wrapX(v: number): number {
+  let r = v;
+  if (r < 0) r += PWX;
+  if (r >= PWX) r -= PWX;
+  return r;
+}
+
+function wrapY(v: number): number {
+  let r = v;
+  if (r < 0) r += PWY;
+  if (r >= PWY) r -= PWY;
+  return r;
+}
+
+function nearToroidal(x1: number, y1: number, x2: number, y2: number, r: number): boolean {
+  let dx = Math.abs(x1 - x2) >> 6;
+  let dy = Math.abs(y1 - y2) >> 6;
+  if (dx > 160) dx = 320 - dx;
+  if (dy > 100) dy = 200 - dy;
+  if (dx >= r || dy >= r) return false;
+  return dx + dy <= r + Math.floor(r / 2);
 }
 
 function createBunkerGrid(): number[][] {
@@ -46,7 +113,6 @@ function createBunkerGrid(): number[][] {
   for (let r = 0; r < rows; r++) {
     const row: number[] = [];
     for (let c = 0; c < cols; c++) {
-      // Chamfer top corners and arch bottom middle
       const topChamfer = (r === 0 && (c < 3 || c >= cols - 3)) || (r === 1 && (c < 1 || c >= cols - 1));
       const bottomArch = r >= 6 && c >= 5 && c <= cols - 6;
       row.push(topChamfer || bottomArch ? 0 : 1);
@@ -115,12 +181,66 @@ export const C64Monitor: React.FC<C64MonitorProps> = ({
   const [mode, setMode] = useState<'TITLE' | 'PLAYING' | 'GAMEOVER'>('TITLE');
   const [hudStats, setHudStats] = useState({ score: 0, hiScore: 300, lives: 3, wave: 1 });
 
-  const keysRef = useRef<{ left: boolean; right: boolean; fire: boolean }>({
+  const keysRef = useRef<{
+    left: boolean;
+    right: boolean;
+    up: boolean;
+    down: boolean;
+    thrust: boolean;
+    fire: boolean;
+    hyper: boolean;
+  }>({
     left: false,
     right: false,
+    up: false,
+    down: false,
+    thrust: false,
     fire: false,
+    hyper: false,
   });
 
+  // Frog sim state (mirrors games/frog/frog_main.asm)
+  const frogRef = useRef({
+    mode: 'TITLE' as 'TITLE' | 'PLAYING' | 'DYING' | 'GAMEOVER',
+    frame: 0,
+    titleT: 0,
+    titleX: 16,
+    fx: 152,
+    fu: 11,
+    face: 0, // 0:up, 1:down, 2:left, 3:right
+    best: 11,
+    hopt: 0,
+    hc: 0,
+    hvx: 0,
+    hvy: 0,
+    hsx: 0,
+    hsy: 0,
+    lives: 3,
+    level: 1,
+    score: 0,
+    hiScore: 0,
+    nextBonus: 5000,
+    bays: [false, false, false, false, false],
+    barn: 12,
+    tcnt: 0,
+    dv: 0,
+    sunk: false,
+    curG: 0,
+    paused: false,
+    msg: '',
+    msgT: 0,
+    dieT: 0,
+    dieK: 0,
+    dieF: 8,
+    overT: 0,
+    newRec: false,
+    xs: [0, 0, 0, 0, 0, 0, 0, 0, 0],
+    off: [0, 0, 0, 0, 0, 0, 0, 0, 0],
+    acc: [0, 0, 0, 0, 0, 0, 0, 0, 0],
+    spd: [...FROG_BSPD],
+  });
+
+  // Space Invaders & generic sim state
   const simRef = useRef({
     mode: 'TITLE' as 'TITLE' | 'PLAYING' | 'GAMEOVER',
     frame: 0,
@@ -152,13 +272,173 @@ export const C64Monitor: React.FC<C64MonitorProps> = ({
     ],
   });
 
+  // Asteroids sim state
+  const astRef = useRef({
+    mode: 'TITLE' as 'TITLE' | 'PLAYING' | 'GAMEOVER',
+    frame: 0,
+    sx: PWX / 2,
+    sy: PWY / 2,
+    svx: 0,
+    svy: 0,
+    sa: 0,
+    shipOn: true,
+    inv: 90,
+    deadT: 0,
+    rotT: 2,
+    ufoOn: false,
+    ux: 0,
+    uy: 0,
+    uvx: 0,
+    ut: 520,
+    ufire: 0,
+    lives: 3,
+    wave: 1,
+    score: 0,
+    hiScore: 0,
+    nextLife: 10000,
+    beatT: 30,
+    beatN: 0,
+    clearT: 0,
+    overT: 0,
+    waveBannerT: 0,
+    asteroids: [] as AsteroidEntity[],
+    bullets: [] as AstBullet[],
+    explosions: [] as Explosion[],
+  });
+
   const resetAliens = () => [
     [true, true, true, true, true, true],
     [true, true, true, true, true, true],
     [true, true, true, true, true, true],
   ];
 
+  const spawnAstWave = (waveNum: number) => {
+    const count = Math.min(6, 3 + waveNum);
+    const list: AsteroidEntity[] = [];
+    for (let i = 0; i < count; i++) {
+      const fromLeft = Math.random() < 0.5;
+      const x = fromLeft ? 0 : Math.floor(Math.random() * 160) * 128;
+      const y = fromLeft ? Math.floor(Math.random() * 100) * 128 : 0;
+      const vx = (6 + Math.floor(Math.random() * 10)) * (Math.random() < 0.5 ? -1 : 1);
+      const vy = (6 + Math.floor(Math.random() * 10)) * (Math.random() < 0.5 ? -1 : 1);
+      list.push({ x, y, vx, vy, size: 3, variant: Math.floor(Math.random() * 2) });
+    }
+    return list;
+  };
+
+  const initFrogLanes = (level: number) => {
+    const f = frogRef.current;
+    const m = Math.min(6, Math.max(0, level - 1));
+    f.xs = [0, 0, 0, 0, 0, 0, 0, 0, 0];
+    f.off = [0, 0, 0, 0, 0, 0, 0, 0, 0];
+    f.acc = [0, 0, 0, 0, 0, 0, 0, 0, 0];
+    f.spd = FROG_BSPD.map((sp) => sp + (sp >> 2) * m);
+  };
+
+  const respawnFrog = () => {
+    const f = frogRef.current;
+    f.fx = 152;
+    f.fu = 11;
+    f.best = 11;
+    f.face = 0;
+    f.hopt = 0;
+    f.hc = 10;
+    f.hvx = 0;
+    f.hvy = 0;
+    f.hsx = 0;
+    f.hsy = 0;
+    f.barn = 12;
+    f.tcnt = 0;
+  };
+
   const resetSimulation = (keepHi = true) => {
+    if (project.slug === 'frog') {
+      const prevHi = keepHi ? frogRef.current.hiScore : 0;
+      frogRef.current = {
+        mode: 'TITLE',
+        frame: 0,
+        titleT: 0,
+        titleX: 16,
+        fx: 152,
+        fu: 11,
+        face: 0,
+        best: 11,
+        hopt: 0,
+        hc: 0,
+        hvx: 0,
+        hvy: 0,
+        hsx: 0,
+        hsy: 0,
+        lives: 3,
+        level: 1,
+        score: 0,
+        hiScore: prevHi,
+        nextBonus: 5000,
+        bays: [false, false, false, false, false],
+        barn: 12,
+        tcnt: 0,
+        dv: 0,
+        sunk: false,
+        curG: 0,
+        paused: false,
+        msg: '',
+        msgT: 0,
+        dieT: 0,
+        dieK: 0,
+        dieF: 8,
+        overT: 0,
+        newRec: false,
+        xs: [0, 0, 0, 0, 0, 0, 0, 0, 0],
+        off: [0, 0, 0, 0, 0, 0, 0, 0, 0],
+        acc: [0, 0, 0, 0, 0, 0, 0, 0, 0],
+        spd: [...FROG_BSPD],
+      };
+      setMode('TITLE');
+      setHudStats({ score: 0, hiScore: prevHi, lives: 3, wave: 1 });
+      setRunning(true);
+      return;
+    }
+
+    if (project.slug === 'asteroids') {
+      const prevHi = keepHi ? astRef.current.hiScore : 0;
+      astRef.current = {
+        mode: 'TITLE',
+        frame: 0,
+        sx: PWX / 2,
+        sy: PWY / 2,
+        svx: 0,
+        svy: 0,
+        sa: 0,
+        shipOn: true,
+        inv: 90,
+        deadT: 0,
+        rotT: 2,
+        ufoOn: false,
+        ux: 0,
+        uy: 0,
+        uvx: 0,
+        ut: 520,
+        ufire: 0,
+        lives: 3,
+        wave: 1,
+        score: 0,
+        hiScore: prevHi,
+        nextLife: 10000,
+        beatT: 30,
+        beatN: 0,
+        clearT: 0,
+        overT: 0,
+        waveBannerT: 0,
+        asteroids: [],
+        bullets: [],
+        explosions: [],
+      };
+      setMode('TITLE');
+      setHudStats({ score: 0, hiScore: prevHi, lives: 3, wave: 1 });
+      setRunning(true);
+      return;
+    }
+
     const prevHi = keepHi ? simRef.current.hiScore : 300;
     simRef.current = {
       mode: 'TITLE',
@@ -196,6 +476,61 @@ export const C64Monitor: React.FC<C64MonitorProps> = ({
   }, [project.id]);
 
   const startPlay = () => {
+    if (project.slug === 'frog') {
+      const f = frogRef.current;
+      f.mode = 'PLAYING';
+      f.score = 0;
+      f.nextBonus = 5000;
+      f.lives = 3;
+      f.level = 1;
+      f.paused = false;
+      f.bays = [false, false, false, false, false];
+      f.dv = 0;
+      f.sunk = false;
+      f.curG = 0;
+      f.newRec = false;
+      initFrogLanes(1);
+      respawnFrog();
+      f.msg = 'PRONTI!';
+      f.msgT = 60;
+      setMode('PLAYING');
+      setHudStats({ score: 0, hiScore: f.hiScore, lives: 3, wave: 1 });
+      if (soundEnabled) playSidPresetSfx('blip');
+      return;
+    }
+
+    if (project.slug === 'asteroids') {
+      const a = astRef.current;
+      a.mode = 'PLAYING';
+      a.score = 0;
+      a.nextLife = 10000;
+      a.lives = 3;
+      a.wave = 1;
+      a.sx = PWX / 2;
+      a.sy = PWY / 2;
+      a.svx = 0;
+      a.svy = 0;
+      a.sa = 0;
+      a.shipOn = true;
+      a.inv = 90;
+      a.deadT = 0;
+      a.ufoOn = false;
+      a.ut = 500 + Math.floor(Math.random() * 200);
+      a.ufire = 0;
+      a.beatT = 30;
+      a.beatN = 0;
+      a.clearT = 0;
+      a.overT = 0;
+      a.waveBannerT = 70;
+      a.bullets = [];
+      a.explosions = [];
+      a.asteroids = spawnAstWave(1);
+      setMode('PLAYING');
+      setHudStats({ score: 0, hiScore: a.hiScore, lives: 3, wave: 1 });
+      if (soundEnabled) playSidPresetSfx('blip');
+      return;
+    }
+
     const s = simRef.current;
     s.mode = 'PLAYING';
     s.score = 0;
@@ -219,7 +554,55 @@ export const C64Monitor: React.FC<C64MonitorProps> = ({
     }
   };
 
+  const triggerHyperspace = () => {
+    if (project.slug !== 'asteroids') return;
+    const a = astRef.current;
+    if (a.mode !== 'PLAYING' || !a.shipOn) return;
+    a.sx = Math.floor(Math.random() * 160) * 128;
+    a.sy = Math.floor(Math.random() * 100) * 128;
+    a.svx = 0;
+    a.svy = 0;
+    if (soundEnabled) playSidPresetSfx('hyperspace');
+    if (Math.floor(Math.random() * 8) === 0) {
+      a.shipOn = false;
+      a.explosions.push({ x: a.sx, y: a.sy, ttl: 16, maxTtl: 16, color: '#8B5429' });
+      a.deadT = 110;
+      a.lives = Math.max(0, a.lives - 1);
+      if (soundEnabled) playSidPresetSfx('explosion');
+    }
+  };
+
   const triggerFire = () => {
+    if (project.slug === 'frog') {
+      const f = frogRef.current;
+      if (f.mode === 'TITLE' || f.mode === 'GAMEOVER') {
+        startPlay();
+      }
+      return;
+    }
+
+    if (project.slug === 'asteroids') {
+      const a = astRef.current;
+      if (a.mode === 'TITLE' || a.mode === 'GAMEOVER') {
+        startPlay();
+        return;
+      }
+      if (!a.shipOn) return;
+      const playerShots = a.bullets.filter((b) => !b.fromUfo).length;
+      if (playerShots < 4) {
+        a.bullets.push({
+          x: wrapX(a.sx + TX32[a.sa] * 40),
+          y: wrapY(a.sy + TY32[a.sa] * 40),
+          vx: TX32[a.sa] * 18,
+          vy: TY32[a.sa] * 18,
+          life: 48,
+          fromUfo: false,
+        });
+        if (soundEnabled) playSidPresetSfx('laser');
+      }
+      return;
+    }
+
     const s = simRef.current;
     if (s.mode === 'TITLE' || s.mode === 'GAMEOVER') {
       if (project.usesSprites || project.slug === 'space-invaders') {
@@ -243,25 +626,67 @@ export const C64Monitor: React.FC<C64MonitorProps> = ({
       if (target && (target.tagName === 'TEXTAREA' || target.tagName === 'INPUT' || target.tagName === 'SELECT')) {
         return;
       }
-      if (e.code === 'ArrowLeft' || e.key === 'a' || e.key === 'A') {
+      const k = e.key.toLowerCase();
+      if (project.slug === 'frog') {
+        if (k === 'p' && !e.repeat && frogRef.current.mode === 'PLAYING') {
+          frogRef.current.paused = !frogRef.current.paused;
+          return;
+        }
+        if (e.code === 'ArrowLeft' || k === 'a') keysRef.current.left = true;
+        if (e.code === 'ArrowRight' || k === 'd') keysRef.current.right = true;
+        if (e.code === 'ArrowUp' || k === 'w') {
+          e.preventDefault();
+          keysRef.current.up = true;
+        }
+        if (e.code === 'ArrowDown' || k === 's') {
+          e.preventDefault();
+          keysRef.current.down = true;
+        }
+        if (e.code === 'Space') {
+          e.preventDefault();
+          keysRef.current.fire = true;
+          if (!e.repeat) triggerFire();
+        }
+        return;
+      }
+
+      if (e.code === 'ArrowLeft' || k === 'a' || k === 'o') {
         keysRef.current.left = true;
       }
-      if (e.code === 'ArrowRight' || e.key === 'd' || e.key === 'D') {
+      if (e.code === 'ArrowRight' || k === 'd' || k === 'p') {
         keysRef.current.right = true;
+      }
+      if (e.code === 'ArrowUp' || k === 'w' || k === 'q') {
+        keysRef.current.thrust = true;
+        keysRef.current.up = true;
+      }
+      if ((e.code === 'ArrowDown' || k === 'h' || k === 's') && !e.repeat) {
+        keysRef.current.down = true;
+        keysRef.current.hyper = true;
+        triggerHyperspace();
       }
       if (e.code === 'Space') {
         e.preventDefault();
         keysRef.current.fire = true;
-        triggerFire();
+        if (!e.repeat) triggerFire();
       }
     };
 
     const onKeyUp = (e: KeyboardEvent) => {
-      if (e.code === 'ArrowLeft' || e.key === 'a' || e.key === 'A') {
+      const k = e.key.toLowerCase();
+      if (e.code === 'ArrowLeft' || k === 'a' || k === 'o') {
         keysRef.current.left = false;
       }
-      if (e.code === 'ArrowRight' || e.key === 'd' || e.key === 'D') {
+      if (e.code === 'ArrowRight' || k === 'd' || k === 'p') {
         keysRef.current.right = false;
+      }
+      if (e.code === 'ArrowUp' || k === 'w' || k === 'q') {
+        keysRef.current.thrust = false;
+        keysRef.current.up = false;
+      }
+      if (e.code === 'ArrowDown' || k === 'h' || k === 's') {
+        keysRef.current.down = false;
+        keysRef.current.hyper = false;
       }
       if (e.code === 'Space') {
         keysRef.current.fire = false;
@@ -274,11 +699,17 @@ export const C64Monitor: React.FC<C64MonitorProps> = ({
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
     };
-  }, [project.id, soundEnabled]);
+  }, [project.id, project.slug, soundEnabled]);
 
   useEffect(() => {
     const spriteFile = project.files.find((f) => f.name.includes('sprites'));
-    const sprites = parseSpritesFromAsm(spriteFile?.content || SI_SPRITES_RAW);
+    const fallbackSprites =
+      project.slug === 'asteroids'
+        ? AST_SPRITES_RAW
+        : project.slug === 'frog'
+        ? FROG_SPRITES_RAW
+        : SI_SPRITES_RAW;
+    const sprites = parseSpritesFromAsm(spriteFile?.content || fallbackSprites);
     const scrStrings = extractScrStrings(project);
 
     const borderHex = C64_PALETTE[project.borderColor]?.hex ?? '#000000';
@@ -311,6 +742,62 @@ export const C64Monitor: React.FC<C64MonitorProps> = ({
       return false;
     };
 
+    const addAstScore = (pts: number) => {
+      const a = astRef.current;
+      a.score += pts;
+      if (a.score > a.hiScore) a.hiScore = a.score;
+      if (a.score >= a.nextLife) {
+        a.nextLife += 10000;
+        if (a.lives < 9) a.lives += 1;
+        if (soundEnabled) playSidPresetSfx('blip');
+      }
+    };
+
+    const killAstShip = () => {
+      const a = astRef.current;
+      a.shipOn = false;
+      a.explosions.push({ x: a.sx, y: a.sy, ttl: 16, maxTtl: 16, color: '#8B5429' });
+      a.explosions.push({ x: wrapX(a.sx + 300), y: wrapY(a.sy - 200), ttl: 16, maxTtl: 16, color: '#BFCE72' });
+      a.deadT = 110;
+      if (a.lives > 0) a.lives -= 1;
+      if (soundEnabled) playSidPresetSfx('explosion');
+    };
+
+    const hitAsteroid = (idx: number) => {
+      const a = astRef.current;
+      const target = a.asteroids[idx];
+      if (!target || target.size === 0) return;
+      const oldSize = target.size;
+      const pts = oldSize === 3 ? 20 : oldSize === 2 ? 50 : 100;
+      addAstScore(pts);
+      a.explosions.push({ x: target.x, y: target.y, ttl: 16, maxTtl: 16, color: '#8B5429' });
+      if (soundEnabled) playSidPresetSfx('explosion');
+
+      if (oldSize > 1) {
+        const nextSize = (oldSize - 1) as 1 | 2;
+        const bonus = (4 - oldSize) * 7;
+        const makeSpeed = () => (6 + Math.floor(Math.random() * 10) + bonus) * (Math.random() < 0.5 ? -1 : 1);
+        target.size = nextSize;
+        target.variant = Math.floor(Math.random() * 2);
+        target.vx = makeSpeed();
+        target.vy = makeSpeed();
+
+        if (a.asteroids.length < 12) {
+          a.asteroids.push({
+            x: target.x,
+            y: target.y,
+            vx: makeSpeed(),
+            vy: makeSpeed(),
+            size: nextSize,
+            variant: Math.floor(Math.random() * 2),
+          });
+        }
+      } else {
+        target.size = 0;
+      }
+      a.asteroids = a.asteroids.filter((r) => r.size > 0);
+    };
+
     const renderFrame = (now: number) => {
       animId = requestAnimationFrame(renderFrame);
       if (now - lastTick < 33) return;
@@ -321,6 +808,788 @@ export const C64Monitor: React.FC<C64MonitorProps> = ({
       const ctx = canvas.getContext('2d');
       if (!ctx) return;
 
+      if (project.slug === 'frog') {
+        const f = frogRef.current;
+        const FROG_LANE_U = [1, 2, 3, 4, 5, 7, 8, 9, 10];
+        const FROG_LANE_OF_U: Record<number, number> = { 1: 0, 2: 1, 3: 2, 4: 3, 5: 4, 7: 5, 8: 6, 9: 7, 10: 8 };
+        const FROG_LANE_ROWS = [3, 5, 7, 9, 11, 15, 17, 19, 21];
+
+        const addFrogScore = (pts: number) => {
+          f.score += pts;
+          if (f.score > f.hiScore) {
+            f.hiScore = f.score;
+          }
+          if (f.score >= f.nextBonus && f.nextBonus <= 60000) {
+            f.nextBonus += 5000;
+            if (f.lives < 4) f.lives += 1;
+            f.msg = 'VITA EXTRA!';
+            f.msgT = 90;
+            if (soundEnabled) playSidPresetSfx('blip');
+          }
+        };
+
+        const sampleRt = (lane: number, offsetPx: number) => {
+          const px = Math.max(0, f.fx + offsetPx - f.xs[lane]);
+          const col = ((px >> 3) + f.off[lane]) % 40;
+          return FROG_LANEDEF[lane][col];
+        };
+
+        const enterDying = () => {
+          f.mode = 'DYING';
+          f.hvx = 0;
+          f.hvy = 0;
+          f.hopt = 0;
+          f.dieK = 0;
+          f.dieT = 7;
+          f.dieF = f.fu >= 1 && f.fu <= 5 ? 10 : 8;
+          if (soundEnabled) playSidPresetSfx('explosion');
+        };
+
+        if (running) {
+          f.frame += 1;
+
+          if (f.mode === 'TITLE') {
+            if ((f.frame & 7) === 0) {
+              f.titleT = (f.titleT + 1) & 3;
+              if (f.titleT === 0) {
+                f.titleX += 8;
+                if (f.titleX > 288) f.titleX = 16;
+              }
+            }
+          } else if (f.mode === 'PLAYING' && !f.paused) {
+            if (f.msgT > 0) {
+              f.msgT -= 1;
+              if (f.msgT === 0) f.msg = '';
+            }
+            if (f.hc > 0) f.hc -= 1;
+
+            if (f.hopt > 0) {
+              f.hopt -= 1;
+              f.hvx += f.hsx;
+              f.hvy += f.hsy;
+              if (f.hopt === 0) {
+                f.hvx = 0;
+                f.hvy = 0;
+                if (f.fu === 0) {
+                  let okBay = -1;
+                  for (let k = 0; k < 5; k++) {
+                    const c0 = FROG_BAYC[k] * 8;
+                    if (f.fx + 4 >= c0 && f.fx <= c0 + 20 && !f.bays[k]) {
+                      okBay = k;
+                      break;
+                    }
+                  }
+                  if (okBay >= 0) {
+                    f.bays[okBay] = true;
+                    addFrogScore(50 + f.barn * 20);
+                    if (soundEnabled) playSidPresetSfx('hyperspace');
+                    if (f.bays.every(Boolean)) {
+                      addFrogScore(1000);
+                      f.level = Math.min(99, f.level + 1);
+                      f.bays = [false, false, false, false, false];
+                      initFrogLanes(f.level);
+                      f.msg = 'LIVELLO FINITO!';
+                      f.msgT = 75;
+                    }
+                    respawnFrog();
+                  } else {
+                    enterDying();
+                  }
+                }
+              }
+            } else if (f.hc === 0) {
+              let dir = -1;
+              if (keysRef.current.up) dir = 0;
+              else if (keysRef.current.down) dir = 1;
+              else if (keysRef.current.left) dir = 2;
+              else if (keysRef.current.right) dir = 3;
+
+              if (dir >= 0) {
+                f.face = dir;
+                let moved = false;
+                if (dir === 0 && f.fu > 0) {
+                  f.fu -= 1;
+                  f.hvx = 0;
+                  f.hvy = 16;
+                  f.hsx = 0;
+                  f.hsy = -4;
+                  moved = true;
+                } else if (dir === 1 && f.fu < 11) {
+                  f.fu += 1;
+                  f.hvx = 0;
+                  f.hvy = -16;
+                  f.hsx = 0;
+                  f.hsy = 4;
+                  moved = true;
+                } else if (dir === 2 && f.fx > 12) {
+                  f.fx -= 8;
+                  f.hvx = 8;
+                  f.hvy = 0;
+                  f.hsx = -2;
+                  f.hsy = 0;
+                  moved = true;
+                } else if (dir === 3 && f.fx < 292) {
+                  f.fx += 8;
+                  f.hvx = -8;
+                  f.hvy = 0;
+                  f.hsx = 2;
+                  f.hsy = 0;
+                  moved = true;
+                }
+                if (moved) {
+                  f.hopt = 4;
+                  f.hc = 7;
+                  if (soundEnabled) playSidPresetSfx('blip');
+                  if (f.fu < f.best) {
+                    f.best = f.fu;
+                    addFrogScore(10);
+                  }
+                }
+              }
+            }
+
+            // Advance 9 scrolling lanes
+            for (let l = 0; l < 9; l++) {
+              f.acc[l] += f.spd[l];
+              while (f.acc[l] >= 16) {
+                f.acc[l] -= 16;
+                const carry = l < 5 && FROG_LANE_U[l] === f.fu && f.hopt === 0;
+                if (FROG_DIRR[l] === 1) {
+                  f.xs[l] += 1;
+                  if (carry) f.fx += 1;
+                  if (f.xs[l] >= 8) {
+                    f.xs[l] = 0;
+                    f.off[l] = f.off[l] === 0 ? 39 : f.off[l] - 1;
+                  }
+                } else {
+                  if (carry && f.fx > 0) f.fx -= 1;
+                  if (f.xs[l] === 0) {
+                    f.xs[l] = 7;
+                    f.off[l] = f.off[l] === 39 ? 0 : f.off[l] + 1;
+                  } else {
+                    f.xs[l] -= 1;
+                  }
+                }
+              }
+            }
+
+            // Turtles 600-frame diving cycle
+            f.dv = (f.dv + 1) % 600;
+            let sunkTmp = false;
+            let gTmp = (f.dv >> 4) & 1;
+            if (f.dv >= 420 && f.dv < 480) {
+              gTmp = (f.dv & 4) !== 0 ? 2 : 0;
+            } else if (f.dv >= 480 && f.dv < 570) {
+              sunkTmp = true;
+              gTmp = 2;
+            }
+            f.sunk = sunkTmp;
+            f.curG = gTmp;
+
+            // Timer countdown
+            f.tcnt += 1;
+            if (f.tcnt >= 200) {
+              f.tcnt = 0;
+              if (f.barn > 0) {
+                f.barn -= 1;
+              } else if (f.mode === 'PLAYING') {
+                enterDying();
+              }
+            }
+
+            // Hazard & edge checks when not mid-hop
+            if (f.mode === 'PLAYING' && f.hopt === 0) {
+              const lane = FROG_LANE_OF_U[f.fu];
+              let hit = false;
+              if (lane !== undefined) {
+                if (lane < 5) {
+                  const ch = sampleRt(lane, 8);
+                  if (ch < 65 || ch > 69 || ((ch === 68 || ch === 69) && f.sunk)) {
+                    hit = true;
+                  }
+                } else {
+                  const chL = sampleRt(lane, 3);
+                  const chR = sampleRt(lane, 12);
+                  if (chL !== 32 || chR !== 32) hit = true;
+                }
+              }
+              if (f.fx < 4 || f.fx > 300) hit = true;
+              if (hit) enterDying();
+            }
+          } else if (f.mode === 'DYING') {
+            f.dieT -= 1;
+            if (f.dieT <= 0) {
+              f.dieK += 1;
+              if (f.dieK < 8) {
+                f.dieT = 7;
+                if (soundEnabled) playSidPresetSfx('blip');
+              } else if (f.dieK === 8) {
+                f.dieT = 30;
+              } else if (f.dieK < 12) {
+                f.dieT = 1;
+              } else {
+                f.lives = Math.max(0, f.lives - 1);
+                if (f.lives === 0) {
+                  f.mode = 'GAMEOVER';
+                  f.overT = 180;
+                  if (f.score > f.hiScore) {
+                    f.hiScore = f.score;
+                    f.newRec = true;
+                    if (soundEnabled) playSidPresetSfx('hyperspace');
+                  } else {
+                    f.newRec = false;
+                    if (soundEnabled) playSidPresetSfx('explosion');
+                  }
+                  setMode('GAMEOVER');
+                } else {
+                  f.mode = 'PLAYING';
+                  respawnFrog();
+                }
+              }
+            }
+          } else if (f.mode === 'GAMEOVER') {
+            f.overT -= 1;
+            if (f.overT <= 0) {
+              f.mode = 'TITLE';
+              setMode('TITLE');
+            }
+          }
+
+          if (f.frame % 4 === 0) {
+            setHudStats({
+              score: f.score,
+              hiScore: f.hiScore,
+              lives: f.lives,
+              wave: f.level,
+            });
+          }
+        }
+
+        // Render Frog C64 Screen (360x240, active 320x200 at [20, 20])
+        ctx.fillStyle = borderHex;
+        ctx.fillRect(0, 0, 360, 240);
+        ctx.fillStyle = bgHex;
+        ctx.fillRect(20, 20, 320, 200);
+
+        const bg1Hex = C64_PALETTE[6].hex; // Blue water
+        const bg2Hex = C64_PALETTE[9].hex; // Brown wood
+        const screenCodeToChar = (id: number): string => {
+          if (id === 32) return ' ';
+          if (id >= 1 && id <= 26) return String.fromCharCode(64 + id);
+          if (id >= 48 && id <= 57) return String.fromCharCode(id);
+          return ' ';
+        };
+
+        const drawCell = (charId: number, colRam: number, px: number, py: number) => {
+          if (charId === 32) return;
+          let bytes = FROG_GLYPH_BYTES[charId];
+          if (charId === 68 || charId === 69 || charId === 100 || charId === 101) {
+            bytes = FROG_TURTLE_FRAMES[f.curG]?.[charId] ?? bytes;
+          }
+          if (bytes) {
+            drawMulticolorCharCell(ctx, bytes, px, py, colRam, '#000000', bg1Hex, bg2Hex, 1);
+            return;
+          }
+          ctx.fillStyle = C64_PALETTE[colRam & 15]?.hex ?? '#FFFFFF';
+          ctx.font = 'bold 8px "JetBrains Mono", monospace';
+          ctx.textBaseline = 'top';
+          ctx.fillText(screenCodeToChar(charId), px + 1, py);
+        };
+
+        if (f.mode === 'TITLE') {
+          const titleGrid = buildFrogTitleGrid();
+          for (let r = 0; r < 25; r++) {
+            for (let c = 0; c < 40; c++) {
+              const cell = titleGrid[r][c];
+              let col = cell.color;
+              if (r === 23 && c >= 10 && c < 30 && (f.titleX & 16) !== 0) {
+                col = 1;
+              }
+              drawCell(cell.charId, col, 20 + c * 8, 20 + r * 8);
+            }
+          }
+          ctx.fillStyle = '#FFFFFF';
+          ctx.font = 'bold 8px "JetBrains Mono", monospace';
+          ctx.textBaseline = 'top';
+          ctx.fillText(String(f.hiScore).padStart(6, '0'), 20 + 10 * 8, 20 + 24 * 8);
+          const sprIdx = f.titleT < 2 ? 7 : 6;
+          drawSprite24x21(ctx, sprites[sprIdx], 20 + f.titleX, 76, '#94E089');
+        } else if (f.mode === 'GAMEOVER') {
+          ctx.font = 'bold 10px "JetBrains Mono", monospace';
+          ctx.textBaseline = 'top';
+          ctx.fillStyle = C64_PALETTE[2].hex;
+          ctx.fillText('GAME OVER', 142, 68);
+          ctx.fillStyle = '#FFFFFF';
+          ctx.fillText(`PUNTI   ${String(f.score).padStart(6, '0')}`, 114, 100);
+          ctx.fillStyle = C64_PALETTE[3].hex;
+          ctx.fillText(`LIVELLO ${f.level}`, 114, 118);
+          if (f.newRec) {
+            ctx.fillStyle = C64_PALETTE[7].hex;
+            ctx.fillText('NUOVO RECORD!', 126, 144);
+          }
+          ctx.fillStyle = '#FFFFFF';
+          ctx.fillText(`RECORD  ${String(f.hiScore).padStart(6, '0')}`, 114, 174);
+        } else {
+          // 1. HUD row 0
+          ctx.font = 'bold 8px "JetBrains Mono", monospace';
+          ctx.textBaseline = 'top';
+          ctx.fillStyle = '#FFFFFF';
+          ctx.fillText(String(f.score).padStart(6, '0'), 28, 20);
+          ctx.fillStyle = C64_PALETTE[3].hex;
+          ctx.fillText('HI', 20 + 8 * 8, 20);
+          ctx.fillStyle = '#FFFFFF';
+          ctx.fillText(String(f.hiScore).padStart(6, '0'), 20 + 11 * 8, 20);
+          for (let i = 0; i < Math.min(4, f.lives); i++) {
+            drawCell(88, 5, 20 + (18 + i) * 8, 20);
+          }
+          const barColor = f.barn >= 7 ? 5 : f.barn >= 4 ? 7 : 2;
+          for (let i = 0; i < f.barn; i++) {
+            drawCell(89, barColor, 20 + (23 + i) * 8, 20);
+          }
+          ctx.fillStyle = C64_PALETTE[3].hex;
+          ctx.fillText('L', 20 + 36 * 8, 20);
+          ctx.fillStyle = '#FFFFFF';
+          ctx.fillText(String(f.level), 20 + 37 * 8, 20);
+
+          // 2. Top hedge & 5 bays (rows 1..2)
+          for (let c = 0; c < 40; c++) {
+            drawCell(80, 13, 20 + c * 8, 28);
+            drawCell(112, 13, 20 + c * 8, 36);
+          }
+          for (let k = 0; k < 5; k++) {
+            const c0 = FROG_BAYC[k];
+            ctx.fillStyle = '#000000';
+            ctx.fillRect(20 + c0 * 8, 28, 32, 16);
+            if (f.bays[k]) {
+              drawCell(81, 13, 20 + (c0 + 1) * 8, 28);
+              drawCell(82, 13, 20 + (c0 + 2) * 8, 28);
+              drawCell(113, 13, 20 + (c0 + 1) * 8, 36);
+              drawCell(114, 13, 20 + (c0 + 2) * 8, 36);
+            }
+          }
+
+          // 3. 9 scrolling multicolor lanes clipped to 38 columns [28..332]
+          ctx.save();
+          ctx.beginPath();
+          ctx.rect(28, 44, 304, 160);
+          ctx.clip();
+          for (let l = 0; l < 9; l++) {
+            const topRow = FROG_LANE_ROWS[l];
+            const pyTop = 20 + topRow * 8;
+            const pyBot = pyTop + 8;
+            const colRam = FROG_LCOLR[l] + 8;
+            if (l < 5) {
+              ctx.fillStyle = bg1Hex;
+              ctx.fillRect(28, pyTop, 304, 16);
+            }
+            for (let c = -1; c < 40; c++) {
+              const ringIdx = (f.off[l] + ((c + 40) % 40)) % 40;
+              const ch = FROG_LANEDEF[l][ringIdx];
+              const px = 20 + c * 8 + f.xs[l];
+              drawCell(ch, colRam, px, pyTop);
+              drawCell(ch === 32 ? 32 : ch + 32, colRam, px, pyBot);
+            }
+          }
+          ctx.restore();
+
+          // 4. Grass banks (rows 13..14 and 23..24)
+          for (let c = 0; c < 40; c++) {
+            drawCell(79, 13, 20 + c * 8, 20 + 13 * 8);
+            drawCell(111, 13, 20 + c * 8, 20 + 14 * 8);
+            drawCell(79, 13, 20 + c * 8, 20 + 23 * 8);
+            drawCell(111, 13, 20 + c * 8, 20 + 24 * 8);
+          }
+          // 38-col mask on banks edge? Keep grass full and mask lane sides cleanly
+          ctx.fillStyle = '#000000';
+          ctx.fillRect(20, 44, 8, 80);
+          ctx.fillRect(332, 44, 8, 80);
+          ctx.fillRect(20, 140, 8, 64);
+          ctx.fillRect(332, 140, 8, 64);
+
+          if (f.paused) {
+            ctx.fillStyle = '#000000';
+            ctx.fillRect(148, 132, 64, 10);
+            ctx.fillStyle = C64_PALETTE[7].hex;
+            ctx.fillText('PAUSA', 164, 133);
+          } else if (f.msgT > 0 && f.msg) {
+            const mw = f.msg.length * 8 + 8;
+            const mx = 180 - Math.floor(mw / 2);
+            ctx.fillStyle = '#000000';
+            ctx.fillRect(mx, 132, mw, 10);
+            ctx.fillStyle = C64_PALETTE[7].hex;
+            ctx.fillText(f.msg, mx + 4, 133);
+          }
+
+          // 5. Frog Sprite
+          const sprX = 20 + f.fx + f.hvx;
+          const sprY = 20 + 8 + f.fu * 16 + f.hvy;
+          if (f.mode === 'DYING') {
+            if (f.dieK < 8) {
+              const blk = f.dieF + (f.dieK >> 2);
+              const dieColor = f.dieF === 10 ? C64_PALETTE[3].hex : C64_PALETTE[2].hex;
+              drawSprite24x21(ctx, sprites[blk], sprX, sprY, dieColor);
+            }
+          } else {
+            const blk = f.face * 2 + (f.hopt > 0 ? 1 : 0);
+            drawSprite24x21(ctx, sprites[blk], sprX, sprY, '#94E089');
+          }
+        }
+
+        if (crtEnabled) {
+          ctx.fillStyle = 'rgba(0, 0, 0, 0.16)';
+          for (let y = 0; y < 240; y += 2) {
+            ctx.fillRect(0, y, 360, 1);
+          }
+        }
+
+        if (onHardwareStateChange && f.frame % 3 === 0) {
+          onHardwareStateChange({
+            gameState: f.mode === 'DYING' ? 'PLAYING' : f.mode,
+            rasterLine: (f.frame * 13) % 256,
+            playerX: Math.round(f.fx),
+            playerY: Math.round(8 + f.fu * 16),
+            bulletOn: false,
+            bulletX: f.fu,
+            bulletY: f.dv & 0xff,
+            score: f.score,
+            hiScore: f.hiScore,
+            lives: f.lives,
+            wave: f.level,
+            frame: f.frame,
+          });
+        }
+        return;
+      }
+
+      if (project.slug === 'asteroids') {
+        const a = astRef.current;
+        if (running) {
+          a.frame += 1;
+          a.explosions = a.explosions.filter((ex) => {
+            ex.ttl -= 1;
+            return ex.ttl > 0;
+          });
+          if (a.waveBannerT > 0) a.waveBannerT -= 1;
+
+          if (a.mode === 'PLAYING') {
+            if (a.shipOn) {
+              if (keysRef.current.left || keysRef.current.right) {
+                a.rotT += 1;
+                if (a.rotT >= 2) {
+                  a.rotT = 0;
+                  if (keysRef.current.left) a.sa = (a.sa + 31) & 31;
+                  if (keysRef.current.right) a.sa = (a.sa + 1) & 31;
+                }
+              } else {
+                a.rotT = 2;
+              }
+
+              if (keysRef.current.thrust) {
+                a.svx = Math.max(-150, Math.min(150, a.svx + TX32[a.sa]));
+                a.svy = Math.max(-150, Math.min(150, a.svy + TY32[a.sa]));
+                if (a.frame % 8 === 0 && soundEnabled) playSidPresetSfx('thrust');
+              }
+
+              if (a.frame % 4 === 0) {
+                a.svx -= Math.trunc(a.svx / 40);
+                a.svy -= Math.trunc(a.svy / 40);
+              }
+
+              a.sx = wrapX(a.sx + a.svx);
+              a.sy = wrapY(a.sy + a.svy);
+              if (a.inv > 0) a.inv -= 1;
+            } else {
+              if (a.deadT > 0) {
+                a.deadT -= 1;
+              } else if (a.lives > 0) {
+                const centerSafe = a.asteroids.every((r) => !nearToroidal(r.x, r.y, PWX / 2, PWY / 2, 40));
+                if (centerSafe) {
+                  a.sx = PWX / 2;
+                  a.sy = PWY / 2;
+                  a.svx = 0;
+                  a.svy = 0;
+                  a.sa = 0;
+                  a.shipOn = true;
+                  a.inv = 90;
+                }
+              } else {
+                a.overT += 1;
+                if (a.overT === 1) {
+                  a.mode = 'GAMEOVER';
+                  setMode('GAMEOVER');
+                }
+              }
+            }
+
+            // Asteroids movement
+            for (const rock of a.asteroids) {
+              rock.x = wrapX(rock.x + rock.vx);
+              rock.y = wrapY(rock.y + rock.vy);
+            }
+
+            // Bullets update & hits
+            for (const b of a.bullets) {
+              b.x = wrapX(b.x + b.vx);
+              b.y = wrapY(b.y + b.vy);
+              b.life -= 1;
+              if (b.life <= 0) continue;
+
+              if (!b.fromUfo) {
+                for (let idx = 0; idx < a.asteroids.length; idx++) {
+                  const r = a.asteroids[idx];
+                  if (r.size > 0 && nearToroidal(b.x, b.y, r.x, r.y, AST_RADII[r.size])) {
+                    b.life = 0;
+                    hitAsteroid(idx);
+                    break;
+                  }
+                }
+                if (b.life > 0 && a.ufoOn && nearToroidal(b.x, b.y, a.ux, a.uy, 11)) {
+                  b.life = 0;
+                  a.ufoOn = false;
+                  a.explosions.push({ x: a.ux, y: a.uy, ttl: 16, maxTtl: 16, color: '#55A049' });
+                  addAstScore(200);
+                  a.ut = 550 + Math.floor(Math.random() * 250);
+                  if (soundEnabled) playSidPresetSfx('explosion');
+                }
+              } else if (a.shipOn && a.inv === 0 && nearToroidal(b.x, b.y, a.sx, a.sy, 8)) {
+                b.life = 0;
+                killAstShip();
+              }
+            }
+            a.bullets = a.bullets.filter((b) => b.life > 0);
+
+            // Ship collisions
+            if (a.shipOn && a.inv === 0) {
+              for (let idx = 0; idx < a.asteroids.length; idx++) {
+                const r = a.asteroids[idx];
+                if (r.size > 0 && nearToroidal(a.sx, a.sy, r.x, r.y, AST_RADII[r.size] + 7)) {
+                  hitAsteroid(idx);
+                  killAstShip();
+                  break;
+                }
+              }
+              if (a.shipOn && a.ufoOn && nearToroidal(a.sx, a.sy, a.ux, a.uy, 18)) {
+                a.ufoOn = false;
+                a.explosions.push({ x: a.ux, y: a.uy, ttl: 16, maxTtl: 16, color: '#55A049' });
+                killAstShip();
+              }
+            }
+
+            // UFO AI & aimed firing
+            if (a.ufoOn) {
+              a.ux += a.uvx;
+              if (a.frame % 15 === 0) {
+                a.uy = wrapY(a.uy + (Math.floor(Math.random() * 5) - 2) * 128);
+              }
+              if (a.ux < 0 || a.ux >= PWX) {
+                a.ufoOn = false;
+                a.ut = 500 + Math.floor(Math.random() * 300);
+              }
+              a.ufire += 1;
+              if (a.ufire >= 70 && a.shipOn) {
+                a.ufire = 0;
+                const ufoShots = a.bullets.filter((b) => b.fromUfo).length;
+                if (ufoShots < 2) {
+                  const dx = (a.sx - a.ux) / 64;
+                  const dy = (a.sy - a.uy) / 64;
+                  let bestAngle = 0;
+                  let bestCross = 1e9;
+                  for (let k = 0; k < 32; k++) {
+                    if (TX32[k] * dx + TY32[k] * dy > 0) {
+                      const err = Math.abs(TX32[k] * dy - TY32[k] * dx);
+                      if (err < bestCross) {
+                        bestCross = err;
+                        bestAngle = k;
+                      }
+                    }
+                  }
+                  if (Math.random() > 0.33) {
+                    bestAngle = (bestAngle + Math.floor(Math.random() * 5) + 30) & 31;
+                  }
+                  a.bullets.push({
+                    x: a.ux,
+                    y: a.uy,
+                    vx: TX32[bestAngle] * 5,
+                    vy: TY32[bestAngle] * 5,
+                    life: 48,
+                    fromUfo: true,
+                  });
+                }
+              }
+              if (a.frame % 16 === 0 && soundEnabled) playSidPresetSfx('ufo');
+            } else if (a.shipOn && a.asteroids.length > 0) {
+              if (a.ut > 0) {
+                a.ut -= 1;
+              } else {
+                a.ufoOn = true;
+                a.ufire = 0;
+                a.uy = Math.floor(Math.random() * 100) * 128;
+                const spd = Math.min(60, 24 + a.wave * 2);
+                if (Math.random() < 0.5) {
+                  a.ux = 0;
+                  a.uvx = spd;
+                } else {
+                  a.ux = PWX - 1;
+                  a.uvx = -spd;
+                }
+              }
+            }
+
+            // Heartbeat SFX
+            if (a.shipOn && a.asteroids.length > 0) {
+              if (a.beatT > 0) {
+                a.beatT -= 1;
+              } else {
+                if (soundEnabled) playSidPresetSfx((a.beatN & 1) === 0 ? 'beat_lo' : 'beat_hi');
+                a.beatN += 1;
+                a.beatT = Math.max(14, 55 - a.asteroids.length * 2);
+              }
+            }
+
+            // Wave clear
+            if (a.asteroids.length === 0 && !a.ufoOn) {
+              a.clearT += 1;
+              if (a.clearT >= 90) {
+                a.clearT = 0;
+                if (a.wave < 20) a.wave += 1;
+                a.asteroids = spawnAstWave(a.wave);
+                a.bullets = [];
+                a.waveBannerT = 70;
+                if (soundEnabled) playSidPresetSfx('blip');
+              }
+            } else {
+              a.clearT = 0;
+            }
+
+            if (a.frame % 4 === 0) {
+              setHudStats({
+                score: a.score,
+                hiScore: a.hiScore,
+                lives: a.lives,
+                wave: a.wave,
+              });
+            }
+          }
+        }
+
+        // Draw Asteroids C64 screen
+        ctx.fillStyle = borderHex;
+        ctx.fillRect(0, 0, 360, 240);
+        ctx.fillStyle = bgHex;
+        ctx.fillRect(20, 20, 320, 200);
+
+        for (const st of STARS) {
+          const bright = ((a.frame + st.phase) % 40) < 28;
+          ctx.fillStyle = bright ? 'rgba(255,255,255,0.22)' : 'rgba(103,182,189,0.1)';
+          ctx.fillRect(st.x, st.y, 1, 1);
+        }
+
+        ctx.font = 'bold 10px "JetBrains Mono", monospace';
+        ctx.textBaseline = 'top';
+
+        if (a.mode === 'TITLE') {
+          ctx.fillStyle = '#FFFFFF';
+          ctx.fillText('ASTEROIDI', 148, 48);
+          ctx.fillStyle = '#9F9F9F';
+          ctx.fillText('O / P  RUOTA     Q  MOTORE', 76, 84);
+          ctx.fillText('SPAZIO SPARA   H IPERSPAZIO', 74, 102);
+          ctx.fillText('O JOYSTICK IN PORTA 2', 102, 120);
+          ctx.fillStyle = '#BFCE72';
+          ctx.fillText('ASTEROIDI 20/50/100  UFO 200', 70, 152);
+          if (Math.floor(a.frame / 14) % 2 === 0) {
+            ctx.fillStyle = '#FFFFFF';
+            ctx.fillText('PREMI FUOCO PER GIOCARE', 92, 184);
+          }
+          if (a.hiScore > 0) {
+            ctx.fillStyle = '#67B6BD';
+            ctx.fillText(`RECORD ${String(a.hiScore).padStart(5, '0')}`, 132, 202);
+          }
+        } else {
+          // Top C64 HUD
+          ctx.fillStyle = '#FFFFFF';
+          ctx.fillText(`PUNTI ${String(a.score).padStart(5, '0')}`, 26, 24);
+          ctx.fillStyle = '#BFCE72';
+          ctx.fillText(`REC ${String(a.hiScore).padStart(5, '0')}`, 144, 24);
+          ctx.fillStyle = '#94E089';
+          ctx.fillText(`NAVI ${a.lives}`, 266, 24);
+
+          const toScreenX = (px: number) => 20 + Math.round(px / 64) - 12;
+          const toScreenY = (py: number) => 20 + Math.round(py / 64) - 10;
+
+          // Asteroids (blocks 32..37)
+          for (const rock of a.asteroids) {
+            const blk = 32 + (3 - rock.size) * 2 + (rock.variant & 1);
+            const col = rock.size === 1 ? '#BFCE72' : '#9F9F9F';
+            drawSprite24x21(ctx, sprites[blk], toScreenX(rock.x), toScreenY(rock.y), col);
+          }
+
+          // Ship (blocks 0..31)
+          if (a.shipOn && (a.inv === 0 || (a.frame & 4) !== 0)) {
+            const col = keysRef.current.thrust ? '#BFCE72' : '#FFFFFF';
+            drawSprite24x21(ctx, sprites[a.sa], toScreenX(a.sx), toScreenY(a.sy), col);
+          }
+
+          // UFO (block 38)
+          if (a.ufoOn) {
+            drawSprite24x21(ctx, sprites[38], toScreenX(a.ux), toScreenY(a.uy), '#55A049');
+          }
+
+          // Bullets (block 39)
+          for (const b of a.bullets) {
+            drawSprite24x21(ctx, sprites[39], toScreenX(b.x), toScreenY(b.y), b.fromUfo ? '#B86962' : '#BFCE72');
+          }
+
+          // Explosions (blocks 40..43)
+          for (const ex of a.explosions) {
+            const elapsed = ex.maxTtl - ex.ttl;
+            const frameBlk = 40 + Math.min(3, Math.floor(elapsed / 4));
+            drawSprite24x21(ctx, sprites[frameBlk], toScreenX(ex.x), toScreenY(ex.y), ex.color);
+          }
+
+          if (a.waveBannerT > 0 && a.mode === 'PLAYING') {
+            ctx.fillStyle = '#67B6BD';
+            ctx.fillText(`ONDATA ${a.wave}`, 148, 114);
+          }
+
+          if (a.mode === 'GAMEOVER') {
+            ctx.fillStyle = 'rgba(0,0,0,0.75)';
+            ctx.fillRect(72, 92, 216, 56);
+            ctx.strokeStyle = '#883932';
+            ctx.strokeRect(72, 92, 216, 56);
+            ctx.fillStyle = '#B86962';
+            ctx.fillText('FINE PARTITA', 136, 104);
+            ctx.fillStyle = '#FFFFFF';
+            ctx.fillText('PREMI SPAZIO PER RIGIOCARE', 92, 126);
+          }
+        }
+
+        if (crtEnabled) {
+          ctx.fillStyle = 'rgba(0, 0, 0, 0.16)';
+          for (let y = 0; y < 240; y += 2) {
+            ctx.fillRect(0, y, 360, 1);
+          }
+        }
+
+        if (onHardwareStateChange && a.frame % 3 === 0) {
+          onHardwareStateChange({
+            gameState: a.mode,
+            rasterLine: (a.frame * 13) % 256,
+            playerX: Math.round(a.sx / 64),
+            playerY: Math.round(a.sy / 64),
+            bulletOn: a.bullets.length > 0,
+            bulletX: a.bullets[0] ? Math.round(a.bullets[0].x / 64) : 0,
+            bulletY: a.bullets[0] ? Math.round(a.bullets[0].y / 64) : 0,
+            score: a.score,
+            hiScore: a.hiScore,
+            lives: a.lives,
+            wave: a.wave,
+            frame: a.frame,
+          });
+        }
+        return;
+      }
+
+      // Space Invaders & generic sim
       const s = simRef.current;
       if (running) {
         s.frame++;
@@ -334,7 +1603,6 @@ export const C64Monitor: React.FC<C64MonitorProps> = ({
           if (keysRef.current.left) s.playerX = Math.max(26, s.playerX - 3.5);
           if (keysRef.current.right) s.playerX = Math.min(310, s.playerX + 3.5);
 
-          // Bullet movement & collisions
           if (s.bulletOn) {
             s.bulletY -= 6.5;
             if (s.bulletY < 26) {
@@ -353,7 +1621,7 @@ export const C64Monitor: React.FC<C64MonitorProps> = ({
                 s.bulletOn = false;
                 s.score += 100;
                 s.hiScore = Math.max(s.hiScore, s.score);
-                s.explosions.push({ x: s.ufoX, y: 34, ttl: 12, color: '#883932' });
+                s.explosions.push({ x: s.ufoX, y: 34, ttl: 12, maxTtl: 12, color: '#883932' });
                 if (soundEnabled) playSidPresetSfx('explosion');
               } else {
                 for (let r = 0; r < 3; r++) {
@@ -371,7 +1639,7 @@ export const C64Monitor: React.FC<C64MonitorProps> = ({
                       s.bulletOn = false;
                       s.score += (3 - r) * 10;
                       s.hiScore = Math.max(s.hiScore, s.score);
-                      s.explosions.push({ x: ax, y: ay, ttl: 9, color: '#BFCE72' });
+                      s.explosions.push({ x: ax, y: ay, ttl: 9, maxTtl: 9, color: '#BFCE72' });
                       if (soundEnabled && project.usesSid) playSidPresetSfx('explosion');
                     }
                   }
@@ -381,7 +1649,6 @@ export const C64Monitor: React.FC<C64MonitorProps> = ({
           }
 
           if (project.slug === 'space-invaders') {
-            // Check wave clear
             const remaining = s.aliensAlive.flat().filter(Boolean).length;
             if (remaining === 0) {
               s.wave += 1;
@@ -393,7 +1660,6 @@ export const C64Monitor: React.FC<C64MonitorProps> = ({
               if (soundEnabled) playSidPresetSfx('blip');
             }
 
-            // Swarm march (speeds up as aliens diminish or wave rises)
             const speedBoost = Math.max(0.7, (18 - remaining) * 0.08 + (s.wave - 1) * 0.3);
             s.swarmX += s.swarmDir * speedBoost;
             if (s.swarmX > 142 || s.swarmX < 26) {
@@ -405,7 +1671,6 @@ export const C64Monitor: React.FC<C64MonitorProps> = ({
               }
             }
 
-            // Mystery UFO spawn
             if (!s.ufoOn && s.frame % 260 === 0) {
               s.ufoOn = true;
               s.ufoDir = Math.random() > 0.5 ? 1 : -1;
@@ -417,7 +1682,6 @@ export const C64Monitor: React.FC<C64MonitorProps> = ({
               if (s.ufoX < 14 || s.ufoX > 330) s.ufoOn = false;
             }
 
-            // Alien bomb
             if (!s.bombOn && remaining > 0 && s.frame % 48 === 0) {
               const aliveCoords: { x: number; y: number }[] = [];
               for (let r = 0; r < 3; r++) {
@@ -449,7 +1713,7 @@ export const C64Monitor: React.FC<C64MonitorProps> = ({
                 s.bombOn = false;
                 s.lives = Math.max(0, s.lives - 1);
                 s.invulnFrames = 45;
-                s.explosions.push({ x: s.playerX, y: s.playerY, ttl: 14, color: '#B86962' });
+                s.explosions.push({ x: s.playerX, y: s.playerY, ttl: 14, maxTtl: 14, color: '#B86962' });
                 if (soundEnabled) playSidPresetSfx('explosion');
                 if (s.lives === 0) {
                   s.mode = 'GAMEOVER';
@@ -472,13 +1736,11 @@ export const C64Monitor: React.FC<C64MonitorProps> = ({
         }
       }
 
-      // Draw C64 border (360x240) & inner screen (320x200)
       ctx.fillStyle = borderHex;
       ctx.fillRect(0, 0, 360, 240);
       ctx.fillStyle = bgHex;
       ctx.fillRect(20, 20, 320, 200);
 
-      // Subtle starfield on black backgrounds
       if (project.bgColor === 0) {
         for (const st of STARS) {
           const bright = ((s.frame + st.phase) % 40) < 28;
@@ -491,7 +1753,6 @@ export const C64Monitor: React.FC<C64MonitorProps> = ({
       ctx.textBaseline = 'top';
 
       if (project.slug === 'space-invaders') {
-        // Top Arcade HUD bar inside C64 screen
         ctx.fillStyle = '#8b949e';
         ctx.fillText('SCORE', 28, 24);
         ctx.fillText('HI-SCORE', 124, 24);
@@ -505,7 +1766,6 @@ export const C64Monitor: React.FC<C64MonitorProps> = ({
         ctx.fillStyle = '#67B6BD';
         ctx.fillText(String(s.wave).padStart(2, '0'), 228, 35);
 
-        // Mini life icons
         for (let l = 0; l < s.lives; l++) {
           drawSprite24x21(ctx, sprites[0], 280 + l * 16, 33, '#94E089', 0.55);
         }
@@ -531,7 +1791,6 @@ export const C64Monitor: React.FC<C64MonitorProps> = ({
             ctx.fillText('PRESS FIRE OR SPACE TO START', 64, 190);
           }
         } else {
-          // Bunkers
           ctx.fillStyle = '#55A049';
           for (const b of s.bunkers) {
             for (let r = 0; r < b.grid.length; r++) {
@@ -543,12 +1802,10 @@ export const C64Monitor: React.FC<C64MonitorProps> = ({
             }
           }
 
-          // Mystery UFO
           if (s.ufoOn) {
             drawSprite24x21(ctx, sprites[7], s.ufoX, 34, '#883932');
           }
 
-          // Swarm
           const animAlt = Math.floor(s.frame / 10) % 2 === 1;
           for (let r = 0; r < 3; r++) {
             const sprIdx = r === 0 ? (animAlt ? 2 : 1) : r === 1 ? (animAlt ? 4 : 3) : animAlt ? 6 : 5;
@@ -559,12 +1816,10 @@ export const C64Monitor: React.FC<C64MonitorProps> = ({
             }
           }
 
-          // Player cannon (flicker if invulnerable)
           if (s.mode === 'PLAYING' && (s.invulnFrames === 0 || s.frame % 4 < 2)) {
             drawSprite24x21(ctx, sprites[0], s.playerX, s.playerY, '#94E089');
           }
 
-          // Laser & bomb
           if (s.bulletOn) {
             drawSprite24x21(ctx, sprites[9], s.bulletX, s.bulletY, '#FFFFFF');
           }
@@ -572,12 +1827,10 @@ export const C64Monitor: React.FC<C64MonitorProps> = ({
             drawSprite24x21(ctx, sprites[10], s.bombX, s.bombY, '#67B6BD');
           }
 
-          // Explosions
           for (const ex of s.explosions) {
             drawSprite24x21(ctx, sprites[8], ex.x, ex.y, ex.color);
           }
 
-          // Ground line
           ctx.fillStyle = '#55A049';
           ctx.fillRect(24, 212, 312, 1);
 
@@ -593,7 +1846,6 @@ export const C64Monitor: React.FC<C64MonitorProps> = ({
           }
         }
       } else {
-        // Hello or Wizard Custom Project Preview
         const l1 = scrStrings[0] || project.titleLine1 || project.title.toUpperCase();
         const l2 = scrStrings[1] || project.titleLine2 || 'PRONTO CON C64 GAME ENGINE';
 
@@ -618,7 +1870,6 @@ export const C64Monitor: React.FC<C64MonitorProps> = ({
         }
       }
 
-      // Optional CRT scanline overlay
       if (crtEnabled) {
         ctx.fillStyle = 'rgba(0, 0, 0, 0.16)';
         for (let y = 0; y < 240; y += 2) {
@@ -648,6 +1899,9 @@ export const C64Monitor: React.FC<C64MonitorProps> = ({
     return () => cancelAnimationFrame(animId);
   }, [project, running, soundEnabled, crtEnabled]);
 
+  const isAsteroids = project.slug === 'asteroids';
+  const isFrog = project.slug === 'frog';
+
   return (
     <div className="flex flex-col gap-3">
       {/* Monitor Header */}
@@ -657,7 +1911,7 @@ export const C64Monitor: React.FC<C64MonitorProps> = ({
           <span>Monitor VIC-II</span>
           <span aria-hidden="true">·</span>
           <span className="text-[#c9d1d9] tabular-nums">
-            {mode === 'TITLE' ? 'Titolo' : mode === 'GAMEOVER' ? 'Game Over' : `Ondata ${hudStats.wave}`}
+            {mode === 'TITLE' ? 'Titolo' : mode === 'GAMEOVER' ? 'Game Over' : isFrog ? `Livello ${hudStats.wave}` : `Ondata ${hudStats.wave}`}
           </span>
         </div>
 
@@ -722,17 +1976,19 @@ export const C64Monitor: React.FC<C64MonitorProps> = ({
           />
         </div>
         <div className="mt-2.5 flex items-center justify-between px-1 text-[11px] font-mono text-[#8b949e] tabular-nums">
-          <span>COMMODORE 1702 PAL</span>
           <span>
-            SCORE {String(hudStats.score).padStart(4, '0')} · HI {String(hudStats.hiScore).padStart(4, '0')} · VITE{' '}
-            {hudStats.lives}
+            {isAsteroids ? 'VIC-II MUX 24-SPRITE' : isFrog ? 'VIC-II RASTER LANES $3000' : 'COMMODORE 1702 PAL'}
+          </span>
+          <span>
+            SCORE {String(hudStats.score).padStart(isFrog ? 6 : 4, '0')} · HI{' '}
+            {String(hudStats.hiScore).padStart(isFrog ? 6 : 4, '0')} · VITE {hudStats.lives}
           </span>
         </div>
       </div>
 
       {/* Virtual Joystick / Keyboard Bar */}
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
           <button
             type="button"
             onMouseDown={() => { keysRef.current.left = true; }}
@@ -740,9 +1996,9 @@ export const C64Monitor: React.FC<C64MonitorProps> = ({
             onMouseLeave={() => { keysRef.current.left = false; }}
             onTouchStart={() => { keysRef.current.left = true; }}
             onTouchEnd={() => { keysRef.current.left = false; }}
-            className="px-3 py-1.5 rounded border border-[#2a3347] bg-[#161b26] text-xs font-mono text-[#e6edf3] hover:bg-[#1f2737] active:bg-[#2a354b] whitespace-nowrap shrink-0"
+            className="px-2.5 py-1.5 rounded border border-[#2a3347] bg-[#161b26] text-xs font-mono text-[#e6edf3] hover:bg-[#1f2737] active:bg-[#2a354b] whitespace-nowrap shrink-0"
           >
-            Sinistra (A / ←)
+            {isAsteroids ? 'Ruota ← (O)' : 'Sinistra (A / ←)'}
           </button>
           <button
             type="button"
@@ -751,17 +2007,76 @@ export const C64Monitor: React.FC<C64MonitorProps> = ({
             onMouseLeave={() => { keysRef.current.right = false; }}
             onTouchStart={() => { keysRef.current.right = true; }}
             onTouchEnd={() => { keysRef.current.right = false; }}
-            className="px-3 py-1.5 rounded border border-[#2a3347] bg-[#161b26] text-xs font-mono text-[#e6edf3] hover:bg-[#1f2737] active:bg-[#2a354b] whitespace-nowrap shrink-0"
+            className="px-2.5 py-1.5 rounded border border-[#2a3347] bg-[#161b26] text-xs font-mono text-[#e6edf3] hover:bg-[#1f2737] active:bg-[#2a354b] whitespace-nowrap shrink-0"
           >
-            Destra (D / →)
+            {isAsteroids ? 'Ruota → (P)' : 'Destra (D / →)'}
           </button>
+          {isFrog && (
+            <>
+              <button
+                type="button"
+                onMouseDown={() => { keysRef.current.up = true; }}
+                onMouseUp={() => { keysRef.current.up = false; }}
+                onMouseLeave={() => { keysRef.current.up = false; }}
+                onTouchStart={() => { keysRef.current.up = true; }}
+                onTouchEnd={() => { keysRef.current.up = false; }}
+                className="px-2.5 py-1.5 rounded border border-[#2a3347] bg-[#161b26] text-xs font-mono text-[#94E089] hover:bg-[#1f2737] active:bg-[#2a354b] whitespace-nowrap shrink-0"
+              >
+                Su (W / ↑)
+              </button>
+              <button
+                type="button"
+                onMouseDown={() => { keysRef.current.down = true; }}
+                onMouseUp={() => { keysRef.current.down = false; }}
+                onMouseLeave={() => { keysRef.current.down = false; }}
+                onTouchStart={() => { keysRef.current.down = true; }}
+                onTouchEnd={() => { keysRef.current.down = false; }}
+                className="px-2.5 py-1.5 rounded border border-[#2a3347] bg-[#161b26] text-xs font-mono text-[#BFCE72] hover:bg-[#1f2737] active:bg-[#2a354b] whitespace-nowrap shrink-0"
+              >
+                Giu (S / ↓)
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  if (frogRef.current.mode === 'PLAYING') {
+                    frogRef.current.paused = !frogRef.current.paused;
+                  }
+                }}
+                className="px-2.5 py-1.5 rounded border border-[#2a3347] bg-[#161b26] text-xs font-mono text-[#79c0ff] hover:bg-[#1f2737] whitespace-nowrap shrink-0"
+              >
+                Pausa (P)
+              </button>
+            </>
+          )}
+          {isAsteroids && (
+            <>
+              <button
+                type="button"
+                onMouseDown={() => { keysRef.current.thrust = true; }}
+                onMouseUp={() => { keysRef.current.thrust = false; }}
+                onMouseLeave={() => { keysRef.current.thrust = false; }}
+                onTouchStart={() => { keysRef.current.thrust = true; }}
+                onTouchEnd={() => { keysRef.current.thrust = false; }}
+                className="px-2.5 py-1.5 rounded border border-[#2a3347] bg-[#161b26] text-xs font-mono text-[#BFCE72] hover:bg-[#1f2737] active:bg-[#2a354b] whitespace-nowrap shrink-0"
+              >
+                Motore (Q / ↑)
+              </button>
+              <button
+                type="button"
+                onClick={triggerHyperspace}
+                className="px-2.5 py-1.5 rounded border border-[#2a3347] bg-[#161b26] text-xs font-mono text-[#79c0ff] hover:bg-[#1f2737] active:bg-[#2a354b] whitespace-nowrap shrink-0"
+              >
+                Iperspazio (H)
+              </button>
+            </>
+          )}
         </div>
         <button
           type="button"
           onClick={triggerFire}
           className="px-4 py-1.5 rounded bg-[#4f6df5] hover:bg-[#627df8] text-xs font-semibold text-white transition-colors whitespace-nowrap shrink-0"
         >
-          {mode === 'TITLE' ? 'Inizia (Spazio)' : mode === 'GAMEOVER' ? 'Rigioca (Spazio)' : 'Fuoco (Spazio)'}
+          {mode === 'TITLE' ? 'Inizia (Spazio)' : mode === 'GAMEOVER' ? 'Rigioca (Spazio)' : isFrog ? 'Avvia (Spazio)' : 'Fuoco (Spazio)'}
         </button>
       </div>
     </div>

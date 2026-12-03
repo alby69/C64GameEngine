@@ -7,10 +7,11 @@ import { CharsetEditorView } from './components/CharsetEditorView';
 import { ScreenEditorView } from './components/ScreenEditorView';
 import { LevelMapEditorView } from './components/LevelMapEditorView';
 import { SidStudioView } from './components/SidStudioView';
-import { ArchitectureView } from './components/ArchitectureView';
+import { RoadmapView } from './components/RoadmapView';
+import { HelpView } from './components/HelpView';
 import { CharTile, createInitialCharset } from './utils/charsetData';
 
-type StudioTab = 'workspace' | 'wizard' | 'editor' | 'sid' | 'architecture';
+type StudioTab = 'workspace' | 'wizard' | 'editor' | 'sid' | 'roadmap' | 'help';
 type EditorSubTab = 'sprites' | 'charset' | 'screen' | 'levels';
 
 const STORAGE_KEY = 'c64_game_engine_projects_v1';
@@ -46,6 +47,11 @@ function App() {
   }, [projects]);
 
   const activeProject = projects.find((p) => p.id === activeProjectId) ?? projects[0];
+
+  const handleOpenGameInWorkspace = (projectId: string) => {
+    setActiveProjectId(projectId);
+    setActiveTab('workspace');
+  };
 
   const handleCreateProject = (newProject: GameProject) => {
     setProjects((prev) => {
@@ -152,10 +158,10 @@ function App() {
 
   const navItems: { id: StudioTab; label: string }[] = [
     { id: 'workspace', label: 'Workspace' },
-    { id: 'wizard', label: 'Wizard' },
     { id: 'editor', label: 'Editor' },
     { id: 'sid', label: 'Audio SID' },
-    { id: 'architecture', label: 'Architettura' },
+    { id: 'roadmap', label: 'Roadmap' },
+    { id: 'help', label: 'Guida' },
   ];
 
   const editorTabs: { id: EditorSubTab; label: string; subtitle: string }[] = [
@@ -316,8 +322,19 @@ function App() {
 
         {activeTab === 'sid' && <SidStudioView />}
 
-        {activeTab === 'architecture' && (
-          <ArchitectureView onOpenWizard={() => setActiveTab('wizard')} />
+        {activeTab === 'roadmap' && (
+          <RoadmapView
+            onOpenWizard={() => setActiveTab('wizard')}
+            onOpenGameInWorkspace={handleOpenGameInWorkspace}
+            onOpenTab={(t) => setActiveTab(t)}
+          />
+        )}
+
+        {activeTab === 'help' && (
+          <HelpView
+            onOpenGameInWorkspace={handleOpenGameInWorkspace}
+            onOpenTab={(t) => setActiveTab(t)}
+          />
         )}
       </main>
 

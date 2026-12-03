@@ -34,7 +34,7 @@ ACME_FLAGS  := -f cbm
 ENGINE_SRC  := $(wildcard engine/*.asm) $(wildcard engine/*.inc)
 GAME_SRC    := $(wildcard $(GAME_DIR)/*.asm) $(wildcard $(GAME_DIR)/*.inc)
 
-.PHONY: all game test docker-build docker-test clean list-games help
+.PHONY: all game test test-all docker-build docker-test clean list-games help
 
 all: game
 
@@ -55,7 +55,13 @@ $(TARGET): $(GAME_DIR)/$(MAIN) $(ENGINE_SRC) $(GAME_SRC)
 # -----------------------------------------------------------------------------
 test: $(TARGET)
 	@test -f $(SYMBOLS) || $(ACME) $(ACME_FLAGS) -o $(TARGET) -l $(SYMBOLS) $(INCLUDES) $(GAME_DIR)/$(MAIN)
-	$(PYTHON) tools/c64test.py $(TARGET) $(SYMBOLS)
+	$(PYTHON) tools/c64test.py $(TARGET) $(SYMBOLS) --game $(GAME)
+
+test-all:
+	@for g in space-invaders asteroids frog hello; do \
+		echo ">>> Testing $$g <<<"; \
+		$(MAKE) test GAME=$$g || exit 1; \
+	done
 
 # -----------------------------------------------------------------------------
 # Stessa cosa dentro Docker: non serve installare ACME sull'host
@@ -66,7 +72,7 @@ docker-build:
 docker-test: docker-build
 	$(COMPOSE) --profile build run --rm \
 		--entrypoint sh c64gameengine-assembler -c \
-		"apk add --no-cache python3 >/dev/null && python3 tools/c64test.py $(TARGET) $(SYMBOLS)"
+		"apk add --no-cache python3 >/dev/null && python3 tools/c64test.py $(TARGET) $(SYMBOLS) --game $(GAME)"
 
 # -----------------------------------------------------------------------------
 # Utilita'
@@ -82,7 +88,8 @@ help:
 	@echo "C64 Game Engine - obiettivi disponibili:"
 	@echo "  make                 compila games/space-invaders"
 	@echo "  make game GAME=x     compila games/x"
-	@echo "  make test            compila e verifica con l'emulatore di test"
+	@echo "  make test GAME=x     compila e verifica games/x con c64test.py"
+	@echo "  make test-all        esegue la suite completa (space-invaders, asteroids, frog, hello)"
 	@echo "  make docker-build    compila dentro Docker (ACME incluso)"
 	@echo "  make docker-test     compila e verifica dentro Docker"
 	@echo "  make list-games      elenca i giochi disponibili"

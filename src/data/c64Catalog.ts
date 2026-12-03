@@ -3,9 +3,14 @@ import engineAsm from '../../engine/engine.asm?raw';
 import vicDriver from '../../engine/vic_driver.asm?raw';
 import sidDriver from '../../engine/sid_driver.asm?raw';
 import spriteMgr from '../../engine/sprite_mgr.asm?raw';
+import spriteMux from '../../engine/sprite_mux.asm?raw';
 import inputAsm from '../../engine/input.asm?raw';
 import textAsm from '../../engine/text.asm?raw';
 import mathAsm from '../../engine/math.asm?raw';
+import tilemapAsm from '../../engine/tilemap.asm?raw';
+import collisionAsm from '../../engine/collision.asm?raw';
+import musicPlayerAsm from '../../engine/music_player.asm?raw';
+import rasterLanesAsm from '../../engine/raster_lanes.asm?raw';
 
 import siConfig from '../../games/space-invaders/si_config.inc?raw';
 import siMain from '../../games/space-invaders/si_main.asm?raw';
@@ -13,6 +18,27 @@ import siPlayer from '../../games/space-invaders/si_player.asm?raw';
 import siInvaders from '../../games/space-invaders/si_invaders.asm?raw';
 import siHud from '../../games/space-invaders/si_hud.asm?raw';
 import siSprites from '../../games/space-invaders/si_sprites.asm?raw';
+
+import astConfig from '../../games/asteroids/ast_config.inc?raw';
+import astMain from '../../games/asteroids/ast_main.asm?raw';
+import astPlayer from '../../games/asteroids/ast_player.asm?raw';
+import astWorld from '../../games/asteroids/ast_world.asm?raw';
+import astHud from '../../games/asteroids/ast_hud.asm?raw';
+import astSprites from '../../games/asteroids/ast_sprites.asm?raw';
+
+import frogConfig from '../../games/frog/frog_config.inc?raw';
+import frogMain from '../../games/frog/frog_main.asm?raw';
+import frogHud from '../../games/frog/frog_hud.asm?raw';
+import frogScreens from '../../games/frog/frog_screens.asm?raw';
+import frogCharset from '../../games/frog/frog_charset.asm?raw';
+import frogSprites from '../../games/frog/frog_sprites.asm?raw';
+
+import f1Config from '../../games/f1/f1_config.inc?raw';
+import f1Main from '../../games/f1/f1_main.asm?raw';
+import f1Hud from '../../games/f1/f1_hud.asm?raw';
+import f1Tables from '../../games/f1/f1_tables.asm?raw';
+import f1Screens from '../../games/f1/f1_screens.asm?raw';
+import f1Sprites from '../../games/f1/f1_sprites.asm?raw';
 
 import helloConfig from '../../games/hello/hello_config.inc?raw';
 import helloMain from '../../games/hello/hello_main.asm?raw';
@@ -80,9 +106,14 @@ export const ENGINE_FILES: VirtualFile[] = [
   { id: 'eng-vic', path: 'engine/vic_driver.asm', name: 'vic_driver.asm', folder: 'engine', readOnly: true, content: vicDriver },
   { id: 'eng-sid', path: 'engine/sid_driver.asm', name: 'sid_driver.asm', folder: 'engine', readOnly: true, content: sidDriver },
   { id: 'eng-spr', path: 'engine/sprite_mgr.asm', name: 'sprite_mgr.asm', folder: 'engine', readOnly: true, content: spriteMgr },
+  { id: 'eng-mux', path: 'engine/sprite_mux.asm', name: 'sprite_mux.asm', folder: 'engine', readOnly: true, content: spriteMux },
   { id: 'eng-inp', path: 'engine/input.asm', name: 'input.asm', folder: 'engine', readOnly: true, content: inputAsm },
   { id: 'eng-txt', path: 'engine/text.asm', name: 'text.asm', folder: 'engine', readOnly: true, content: textAsm },
   { id: 'eng-mth', path: 'engine/math.asm', name: 'math.asm', folder: 'engine', readOnly: true, content: mathAsm },
+  { id: 'eng-tile', path: 'engine/tilemap.asm', name: 'tilemap.asm', folder: 'engine', readOnly: true, content: tilemapAsm },
+  { id: 'eng-coll', path: 'engine/collision.asm', name: 'collision.asm', folder: 'engine', readOnly: true, content: collisionAsm },
+  { id: 'eng-mus', path: 'engine/music_player.asm', name: 'music_player.asm', folder: 'engine', readOnly: true, content: musicPlayerAsm },
+  { id: 'eng-rl', path: 'engine/raster_lanes.asm', name: 'raster_lanes.asm', folder: 'engine', readOnly: true, content: rasterLanesAsm },
 ];
 
 export const DOC_FILES: VirtualFile[] = [
@@ -114,6 +145,78 @@ export const BUILTIN_PROJECTS: GameProject[] = [
       { id: 'si-inv', path: 'games/space-invaders/si_invaders.asm', name: 'si_invaders.asm', folder: 'game', content: siInvaders },
       { id: 'si-hud', path: 'games/space-invaders/si_hud.asm', name: 'si_hud.asm', folder: 'game', content: siHud },
       { id: 'si-spr', path: 'games/space-invaders/si_sprites.asm', name: 'si_sprites.asm', folder: 'game', content: siSprites },
+    ],
+  },
+  {
+    id: 'asteroids',
+    slug: 'asteroids',
+    prefix: 'ast',
+    title: 'Asteroidi',
+    description: 'Arcade 360° con multiplexer raster da 24 sprite virtuali, fisica 10.6, iperspazio e UFO.',
+    borderColor: 0,
+    bgColor: 0,
+    textColor: 1,
+    usesSprites: true,
+    usesSid: true,
+    usesInput: true,
+    titleLine1: 'ASTEROIDI',
+    titleLine2: 'PREMI FUOCO PER GIOCARE',
+    isBuiltIn: true,
+    files: [
+      { id: 'ast-main', path: 'games/asteroids/ast_main.asm', name: 'ast_main.asm', folder: 'game', content: astMain },
+      { id: 'ast-cfg', path: 'games/asteroids/ast_config.inc', name: 'ast_config.inc', folder: 'game', content: astConfig },
+      { id: 'ast-ply', path: 'games/asteroids/ast_player.asm', name: 'ast_player.asm', folder: 'game', content: astPlayer },
+      { id: 'ast-wld', path: 'games/asteroids/ast_world.asm', name: 'ast_world.asm', folder: 'game', content: astWorld },
+      { id: 'ast-hud', path: 'games/asteroids/ast_hud.asm', name: 'ast_hud.asm', folder: 'game', content: astHud },
+      { id: 'ast-spr', path: 'games/asteroids/ast_sprites.asm', name: 'ast_sprites.asm', folder: 'game', content: astSprites },
+    ],
+  },
+  {
+    id: 'frog',
+    slug: 'frog',
+    prefix: 'frog',
+    title: 'Frog',
+    description: 'Arcade stile Frogger con 11 bande raster per corsia, charset multicolore $3000 e schermate tilemap.',
+    borderColor: 0,
+    bgColor: 0,
+    textColor: 7,
+    usesSprites: true,
+    usesSid: true,
+    usesInput: true,
+    titleLine1: 'C 6 4   F R O G',
+    titleLine2: 'PREMI FUOCO O SPAZIO',
+    isBuiltIn: true,
+    files: [
+      { id: 'frog-main', path: 'games/frog/frog_main.asm', name: 'frog_main.asm', folder: 'game', content: frogMain },
+      { id: 'frog-cfg', path: 'games/frog/frog_config.inc', name: 'frog_config.inc', folder: 'game', content: frogConfig },
+      { id: 'frog-hud', path: 'games/frog/frog_hud.asm', name: 'frog_hud.asm', folder: 'game', content: frogHud },
+      { id: 'frog-scr', path: 'games/frog/frog_screens.asm', name: 'frog_screens.asm', folder: 'game', content: frogScreens },
+      { id: 'frog-chr', path: 'games/frog/frog_charset.asm', name: 'frog_charset.asm', folder: 'game', content: frogCharset },
+      { id: 'frog-spr', path: 'games/frog/frog_sprites.asm', name: 'frog_sprites.asm', folder: 'game', content: frogSprites },
+    ],
+  },
+  {
+    id: 'f1',
+    slug: 'f1',
+    prefix: 'f1',
+    title: 'F1 2026',
+    description: 'Formula 1 in prospettiva con 24 circuiti, 11 scuderie, 22 piloti, semaforo, boost e classifica finale.',
+    borderColor: 0,
+    bgColor: 0,
+    textColor: 1,
+    usesSprites: true,
+    usesSid: true,
+    usesInput: true,
+    titleLine1: 'FORMULA 1 2026 GRAND PRIX',
+    titleLine2: 'PREMI FUOCO O SPAZIO PER CORRERE',
+    isBuiltIn: true,
+    files: [
+      { id: 'f1-main', path: 'games/f1/f1_main.asm', name: 'f1_main.asm', folder: 'game', content: f1Main },
+      { id: 'f1-cfg', path: 'games/f1/f1_config.inc', name: 'f1_config.inc', folder: 'game', content: f1Config },
+      { id: 'f1-hud', path: 'games/f1/f1_hud.asm', name: 'f1_hud.asm', folder: 'game', content: f1Hud },
+      { id: 'f1-tbl', path: 'games/f1/f1_tables.asm', name: 'f1_tables.asm', folder: 'game', content: f1Tables },
+      { id: 'f1-scr', path: 'games/f1/f1_screens.asm', name: 'f1_screens.asm', folder: 'game', content: f1Screens },
+      { id: 'f1-spr', path: 'games/f1/f1_sprites.asm', name: 'f1_sprites.asm', folder: 'game', content: f1Sprites },
     ],
   },
   {
@@ -163,9 +266,9 @@ export const ENGINE_API: EngineRoutine[] = [
   },
   {
     module: 'vic_driver.asm',
-    name: 'vic_wait_raster',
-    params: '—',
-    effect: 'Attende la linea raster configurata (1 chiamata per frame)',
+    name: 'vic_wait_raster / enable_raster_irq',
+    params: 'A = linea raster (0–255)',
+    effect: 'Attende la linea raster o abilita interrupt raster VIC-II ($D01A)',
     snippet: '    jsr vic_wait_raster',
   },
   {
@@ -190,6 +293,13 @@ export const ENGINE_API: EngineRoutine[] = [
     snippet: '    lda MY_SLOT\n    ldx #160\n    ldy #200\n    jsr sprite_move\n    lda MY_SLOT\n    jsr sprite_enable',
   },
   {
+    module: 'sprite_mux.asm',
+    name: 'mux_init / begin_frame / add_sprite / publish',
+    params: 'A = blk, Y = col, ZP_TMP_X/HI, ZP_TMP_Y',
+    effect: 'Multiplexer raster IRQ per fino a 24 sprite virtuali ordinati per Y ($C000)',
+    snippet: '    jsr mux_begin_frame\n    lda #$80\n    ldy #COLOR_WHITE\n    jsr mux_add_sprite\n    jsr mux_publish',
+  },
+  {
     module: 'input.asm',
     name: 'input_read_joy_any / is_pressed',
     params: 'A = maschera JOY_*',
@@ -198,10 +308,10 @@ export const ENGINE_API: EngineRoutine[] = [
   },
   {
     module: 'input.asm',
-    name: 'input_read_kbd',
-    params: '—',
-    effect: 'Scansiona matrice CIA 1 evitando cross-talk joystick, A = ASCII/PETSCII',
-    snippet: '    jsr input_read_kbd',
+    name: 'input_read_kbd / key_matrix',
+    params: 'A = riga (0–7), X = maschera colonna',
+    effect: 'Scansiona CIA 1 e interroga la matrice multi-tasto KBD_MATRIX',
+    snippet: '    jsr input_read_kbd\n    lda #$01\n    ldx #$01\n    jsr input_key_matrix',
   },
   {
     module: 'text.asm',
@@ -213,16 +323,100 @@ export const ENGINE_API: EngineRoutine[] = [
   {
     module: 'sid_driver.asm',
     name: 'sid_play_sfx / sid_tick',
-    params: 'A = SID_SFX_*',
-    effect: 'Avvia effetto sonoro su una voce e lo aggiorna ogni frame',
+    params: 'A = SID_SFX_* (0..7)',
+    effect: 'Avvia 8 preset audio (laser, explosion, ufo, blip, thrust, hyperspace, beat)',
     snippet: '    lda #SID_SFX_LASER\n    jsr sid_play_sfx',
   },
   {
     module: 'math.asm',
-    name: 'math_rand / math_clamp',
-    params: 'A = val, X = min, Y = max',
-    effect: 'Generatore xorshift 8-bit deterministico e clamp intervallo',
-    snippet: '    jsr math_rand',
+    name: 'math_rand / math_clamp / dir32_x / dir32_y',
+    params: 'A = angolo (0–31) o val',
+    effect: 'Xorshift 8-bit, clamp, math_abs16 e vettori unitari 32 angoli (scala 12)',
+    snippet: '    jsr math_rand\n    lda MY_ANGLE\n    jsr math_dir32_x',
+  },
+  {
+    module: 'vic_driver.asm',
+    name: 'vic_set_scroll_x / y / borders / charset_3000',
+    params: 'A = 0–7 (fine) o 0/1 (38/40 col)',
+    effect: 'Scrolling hardware 8-direzioni ($D016/$D011), UDG $3000 e BG multicolore',
+    snippet: '    lda #$04\n    jsr vic_set_scroll_x\n    jsr vic_set_charset_3000',
+  },
+  {
+    module: 'sprite_mgr.asm',
+    name: 'sprite_set_mcolor / mcol_palette',
+    params: 'A = slot (0–7), X = 0/1 | A/X = MCOL0/1',
+    effect: 'Attiva sprite multicolore 12x21 ($D01C) e imposta colori comuni $D025/$D026',
+    snippet: '    lda #COLOR_LIGHTGREY\n    ldx #COLOR_RED\n    jsr sprite_set_mcol_palette\n    lda #$00\n    ldx #$01\n    jsr sprite_set_mcolor',
+  },
+  {
+    module: 'tilemap.asm',
+    name: 'tilemap_draw_screen / unpack_rle / render_grid',
+    params: 'ZP_SRC / ZP_DST (!ifdef ENGINE_USE_TILEMAP)',
+    effect: 'Decomprime mappe RLE e copia schermate 40x25 in Screen/Color RAM',
+    snippet: '    jsr tilemap_unpack_rle\n    jsr tilemap_draw_screen',
+  },
+  {
+    module: 'collision.asm',
+    name: 'coll_poll_hw / check_aabb / check_toroidal',
+    params: 'A = halfW/raggio, X = halfH (!ifdef ENGINE_USE_COLLISION)',
+    effect: 'Latch sicuro $D01E/$D01F e test hitbox rettangolare / toroidale',
+    snippet: '    jsr coll_poll_hw\n    lda #12\n    ldx #12\n    jsr coll_check_aabb',
+  },
+  {
+    module: 'music_player.asm',
+    name: 'mus_init / mus_start / mus_tick',
+    params: 'A = velocita, X/Y = ptr (!ifdef ENGINE_USE_MUSIC)',
+    effect: 'Sequenziatore pattern 50 Hz su Voce 2 SID lasciando Voci 0–1 agli SFX',
+    snippet: '    lda #$06\n    ldx #<my_track\n    ldy #>my_track\n    jsr mus_init\n    jsr mus_start',
+  },
+  {
+    module: 'raster_lanes.asm',
+    name: 'raster_lanes_setup / init / set_scroll / wait_frame',
+    params: 'ZP_SRC/DST = tabelle, A = bande, X = scroll (!ifdef ENGINE_USE_RASTER_LANES)',
+    effect: 'IRQ split multi-banda per scrolling fine $D016 indipendente su ogni corsia',
+    snippet: '    lda #11\n    ldx #$10\n    jsr raster_lanes_setup\n    jsr raster_lanes_init',
+  },
+  {
+    module: 'vic_driver.asm',
+    name: 'vic_detect_tv_system / vic_get_tv_fps',
+    params: '— -> A = 0 PAL / 1 NTSC o 50 / 60 Hz',
+    effect: 'Rileva standard video hardware ($036A-$036B) per timer indipendenti da PAL/NTSC',
+    snippet: '    jsr vic_get_tv_fps\n    sta GAME_FPS',
+  },
+  {
+    module: 'sprite_mgr.asm',
+    name: 'sprite_set_expand',
+    params: 'A = slot, X = expandX (0/1), Y = expandY (0/1)',
+    effect: 'Attiva/disattiva espansione 2x orizzontale ($D01D) e verticale ($D017)',
+    snippet: '    lda #$00\n    ldx #$01\n    ldy #$01\n    jsr sprite_set_expand',
+  },
+  {
+    module: 'tilemap.asm',
+    name: 'tilemap_copy_color_row / fill_rows / fill_color_slice',
+    params: 'A = riga, ZP_SRC = buf, ZP_ARG = colore',
+    effect: 'Copia veloce strisce 40B in Color RAM, riempie bande multi-riga o fette parziali',
+    snippet: '    lda #9\n    jsr tilemap_copy_color_row',
+  },
+  {
+    module: 'sid_driver.asm',
+    name: 'sid_set_pulse / sid_set_filter',
+    params: 'A = voce/modo ($D415-$D418), X/Y = pulse 12-bit o cutoff/res',
+    effect: 'Imposta duty-cycle quadra ($D402/$D403) e filtro risonante multimodo SID',
+    snippet: '    lda #$10\n    ldx #$80\n    ldy #$43\n    jsr sid_set_filter',
+  },
+  {
+    module: 'music_player.asm',
+    name: 'mus3_init / mus3_set_voice / mus3_start / mus3_tick',
+    params: 'A = voce/vel, X/Y = ptr pattern (!ifdef ENGINE_USE_MUSIC)',
+    effect: 'Sequenziatore polifonico a 3 voci indipendenti + filtro 50 Hz',
+    snippet: '    lda #$06\n    jsr mus3_init\n    jsr mus3_start',
+  },
+  {
+    module: 'math.asm',
+    name: 'math_mul8_signed / text_print_dec2',
+    params: 'A = signed8, X = unsigned8 | A = 0..99',
+    effect: 'Moltiplicazione 8x8 con segno complemento a 2 e stampa decimale 2 cifre',
+    snippet: '    jsr math_mul8_signed\n    lda #42\n    jsr text_print_dec2',
   },
 ];
 
@@ -236,15 +430,17 @@ export interface MemoryRegion {
 export const MEMORY_MAP: MemoryRegion[] = [
   { range: '$0002 – $001F', owner: 'Engine', purpose: 'Zero Page Engine', notes: 'Puntatori ZP_PTR, ZP_SRC, ZP_DST e temporanei condivisi' },
   { range: '$0020 – $007F', owner: 'Gioco', purpose: 'Zero Page Gioco', notes: '96 byte liberi per stato, coordinate, vite, punteggio' },
-  { range: '$0300 – $034B', owner: 'Engine', purpose: 'Variabili Engine', notes: 'Stato VIC, tabelle sprite, input CIA, inviluppi SID' },
+  { range: '$0300 – $0381', owner: 'Engine', purpose: 'Variabili Engine v3', notes: 'VIC/scroll/sprite, IRQ $0314, KBD_MATRIX, collision, raster_lanes, PAL/NTSC ($036A), mus3 ($036C–$0381)' },
   { range: '$0400 – $07E7', owner: 'Engine', purpose: 'Screen RAM (40x25)', notes: '1000 byte gestiti da vic_driver.asm e text.asm' },
   { range: '$07F8 – $07FF', owner: 'Engine', purpose: 'Sprite Pointers', notes: '8 puntatori ai blocchi grafici (blocco = indirizzo / 64)' },
   { range: '$0801 – $0812', owner: 'Gioco', purpose: 'Stub BASIC + Trampolino', notes: '10 SYS 2064 + JMP entry point del gioco' },
-  { range: '$0813 – $17FF', owner: 'Engine', purpose: 'Codice Libreria', notes: 'Tutti i moduli inclusi tramite !src "engine.asm"' },
-  { range: '$1800 – $1FFF', owner: 'Gioco', purpose: 'Codice Gioco', notes: 'Game loop, stato, logica nemici/giocatore, HUD' },
-  { range: '$2000 – $2FFF', owner: 'Gioco', purpose: 'Dati Grafici Sprite', notes: 'Blocchi da 64 byte ($80 = $2000, $81 = $2040, ...)' },
+  { range: '$0813 – $1FFF', owner: 'Engine', purpose: 'Codice Libreria', notes: 'Moduli inclusi via engine.asm (mux, tilemap, raster_lanes se !ifdef)' },
+  { range: '$2000 – $2FFF', owner: 'Gioco', purpose: 'Dati Grafici Sprite', notes: 'Blocchi da 64 byte ($80 = $2000; 44 blocchi Asteroidi, 5 blocchi F1)' },
+  { range: '$3000 – $9FFF', owner: 'Gioco', purpose: 'Charset $3000, Codice & LUT $8000', notes: 'UDG $3000 (Frog), tabelle/HUD, LUT strada F1 $8000–$9067' },
+  { range: '$C000 – $C13F', owner: 'Engine', purpose: 'Buffer MUX & Raster Lanes', notes: '$C000-$C10D Sprite MUX (24 virt.); $C110-$C13F Raster Lanes' },
+  { range: '$C200 – $C828', owner: 'Gioco', purpose: 'Array Entita Estese', notes: 'Asteroidi, anelli corsie Frog o 22 vetture F1 ($C200–$C5DF)' },
   { range: '$D000 – $D02E', owner: 'Hardware', purpose: 'Registri VIC-II', notes: 'Coordinate sprite, raster $D012, colori bordo/sfondo' },
-  { range: '$D400 – $D41C', owner: 'Hardware', purpose: 'Registri SID', notes: '3 voci audio, forme d’onda, inviluppi ADSR, volume' },
+  { range: '$D400 – $D41C', owner: 'Hardware', purpose: 'Registri SID', notes: '3 voci audio, forme d’onda, ADSR, filtro $D415–$D418' },
   { range: '$D800 – $DBE7', owner: 'Hardware', purpose: 'Color RAM', notes: 'Colore individuale di ciascuna cella testo 40x25' },
   { range: '$DC00 – $DC0F', owner: 'Hardware', purpose: 'CIA 1', notes: 'Porte joystick 1/2 e matrice scansione tastiera' },
 ];
@@ -258,7 +454,7 @@ export const REFACTORING_MAPPING = [
   {
     original: 'vic.asm',
     target: 'engine/vic_driver.asm',
-    summary: 'Driver video generico con init schermo, colori configurabili e sincronizzazione raster.',
+    summary: 'Driver video generico con init schermo, colori configurabili, raster sync e IRQ raster.',
   },
   {
     original: 'sid.asm',
@@ -267,13 +463,13 @@ export const REFACTORING_MAPPING = [
   },
   {
     original: 'sprites.asm',
-    target: 'engine/sprite_mgr.asm + <game>_sprites.asm',
-    summary: 'Logica di allocazione/movimento estratta nell’engine; nel gioco restano solo i bitmap 24x21.',
+    target: 'engine/sprite_mgr.asm + sprite_mux.asm',
+    summary: 'Allocazione 8 sprite hardware e multiplexer raster 24 sprite; nel gioco restano solo i bitmap 24x21.',
   },
   {
     original: 'player.asm',
     target: 'engine/input.asm + <game>_player.asm',
-    summary: 'Gestione CIA 1, anti-crosstalk joystick/tastiera e debounce spostati nell’engine.',
+    summary: 'Gestione CIA 1, matrice multi-tasto KBD_MATRIX, anti-crosstalk joystick e debounce nell’engine.',
   },
   {
     original: 'hud.asm',
@@ -288,3 +484,8 @@ export const REFACTORING_MAPPING = [
 ];
 
 export const SI_SPRITES_RAW = siSprites;
+export const AST_SPRITES_RAW = astSprites;
+export const FROG_SPRITES_RAW = frogSprites;
+export const F1_SPRITES_RAW = f1Sprites;
+export const F1_SCREENS_RAW = f1Screens;
+

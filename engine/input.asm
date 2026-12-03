@@ -228,6 +228,7 @@ input_read_kbd:
 
     lda CIA1_PORT_B
     eor #$FF                ; i tasti premuti si leggono come 0
+    sta KBD_MATRIX,x        ; salva stato simultaneo dell'intera riga
 
     ldy #$00
 .inp_kbd_bit:
@@ -360,3 +361,16 @@ input_debounce:
 .inp_deb_same:
     lda #$00
     rts
+
+; -----------------------------------------------------------------------------
+; input_key_matrix - A = riga matrice (0-7), X = maschera colonna ($01..$80)
+; Restituisce A != 0 se il tasto e' premuto in questo frame (anche insieme ad altri).
+; -----------------------------------------------------------------------------
+input_key_matrix:
+    and #$07
+    tay
+    stx ZP_MASK
+    lda KBD_MATRIX,y
+    and ZP_MASK
+    rts
+

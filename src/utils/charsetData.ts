@@ -1,3 +1,5 @@
+import { FROG_GLYPH_BYTES, FROG_GLYPH_LABELS } from './frogPresets';
+
 export interface CharTile {
   id: number;        // Indice screen code (0-255)
   label: string;
@@ -10,6 +12,13 @@ function rowsToGrid(rows: string[]): number[][] {
   return Array.from({ length: 8 }, (_, r) => {
     const line = rows[r] ?? '........';
     return Array.from({ length: 8 }, (__, c) => (line[c] === '#' ? 1 : 0));
+  });
+}
+
+function bytesToGrid(bytes: number[]): number[][] {
+  return Array.from({ length: 8 }, (_, r) => {
+    const b = bytes[r] ?? 0;
+    return Array.from({ length: 8 }, (__, c) => (b >> (7 - c)) & 1);
   });
 }
 
@@ -74,6 +83,29 @@ const BASE_GLYPHS: { id: number; label: string; char?: string; category: CharTil
   { id: 0x6e, label: 'Acqua / Onda', category: 'grafica', rows: ['........', '.##...##', '#..#.#..', '....#...', '.##...##', '#..#.#..', '....#...', '........'] },
   { id: 0x6f, label: 'Albero / Cesp.', category: 'grafica', rows: ['..####..', '.######.', '########', '########', '.######.', '...##...', '...##...', '.######.'] },
 ];
+
+export const FROG_GLYPH_TILES: CharTile[] = Object.entries(FROG_GLYPH_BYTES)
+  .map(([idStr, bytes]) => {
+    const id = Number(idStr);
+    return {
+      id,
+      label: FROG_GLYPH_LABELS[id] ?? `Frog $${id.toString(16).toUpperCase()}`,
+      category: 'grafica' as const,
+      pixels: bytesToGrid(bytes),
+    };
+  })
+  .sort((a, b) => a.id - b.id);
+
+export function mergeFrogCharset(current: CharTile[]): CharTile[] {
+  const byId = new Map<number, CharTile>(current.map((t) => [t.id, t]));
+  for (const tile of FROG_GLYPH_TILES) {
+    byId.set(tile.id, {
+      ...tile,
+      pixels: tile.pixels.map((r) => [...r]),
+    });
+  }
+  return Array.from(byId.values()).sort((a, b) => a.id - b.id);
+}
 
 export function createInitialCharset(): CharTile[] {
   return BASE_GLYPHS.map((g) => ({

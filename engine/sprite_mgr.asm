@@ -156,6 +156,7 @@ sprite_set_msb:
     cmp #$08
     bcs .spr_msb_done
     sta ZP_TMP
+    stx ZP_TMP_X
     tay
     lda spr_slot_mask,y
     sta ZP_MASK
@@ -168,6 +169,10 @@ sprite_set_msb:
     and ZP_TMP2
     sta VIC_SPR_X_MSB
 
+    ldy ZP_TMP
+    lda #$00
+    sta SPR_MSB,y
+
     ; Se richiesto, reimposta il bit
     lda ZP_TMP_X
     beq .spr_msb_done
@@ -176,7 +181,7 @@ sprite_set_msb:
     sta VIC_SPR_X_MSB
 
     ldy ZP_TMP
-    lda ZP_TMP_X
+    lda #$01
     sta SPR_MSB,y
 .spr_msb_done:
     rts
@@ -263,3 +268,35 @@ sprite_set_frame:
     sta $07F8,x             ; puntatore ai dati dello sprite
 .spr_frame_done:
     rts
+
+; -----------------------------------------------------------------------------
+; sprite_set_mcolor - A = slot (0-7), X = 1 multicolore 12x21 / 0 hires 24x21
+; -----------------------------------------------------------------------------
+sprite_set_mcolor:
+    cmp #$08
+    bcs .spr_mc_done
+    tay
+    lda spr_slot_mask,y
+    sta ZP_MASK
+    txa
+    beq .spr_mc_off
+    lda VIC_SPR_MCOLOR
+    ora ZP_MASK
+    sta VIC_SPR_MCOLOR
+    rts
+.spr_mc_off:
+    lda ZP_MASK
+    eor #$FF
+    and VIC_SPR_MCOLOR
+    sta VIC_SPR_MCOLOR
+.spr_mc_done:
+    rts
+
+; -----------------------------------------------------------------------------
+; sprite_set_mcol_palette - A = colore comune 0 ($D025), X = colore comune 1 ($D026)
+; -----------------------------------------------------------------------------
+sprite_set_mcol_palette:
+    sta VIC_SPR_MCOL0
+    stx VIC_SPR_MCOL1
+    rts
+

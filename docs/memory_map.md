@@ -12,19 +12,27 @@ $07F8 - $07FF   Puntatori ai dati degli 8 sprite hardware
 $0801 - $080C   Stub BASIC "10 SYS 2064"
 $0810 - $0812   Trampolino JMP verso il gioco
 $0813 - $17FF   Codice dell'ENGINE (la libreria, linkata per prima)
-$1800 - $1FFF   Codice del GIOCO
+$1800 - $1FFF   Codice del GIOCO (giochi standard es. Space Invaders)
 
-$2000 - $22BF   Dati grafici degli sprite (blocchi da 64 byte, da $2000)
+$2000 - $2AFF   Dati grafici degli sprite (blocchi da 64 byte, da $2000)
+$3000 - $345F   Charset UDG personalizzato ($D018=$1C, es. Frog tile 0-127)
+$3000 - $9FFF   Codice/dati estesi del GIOCO (Asteroidi a $3000, Frog a $3800)
 
-$3000 - $33FF   Espansione RAM del KERNAL (area sicura)
+$C000 - $C10D   Buffer Sprite Multiplexer (24 sprite virtuali, se abilitato)
+$C110 - $C13F   Tabelle split e scroll di raster_lanes.asm (16 bande)
+$C200 - $C828   Buffer entita' e anelli corsie estesi (Asteroidi / Frog)
+
 $0300 - $0304   TEXT_CURSOR, TEXT_CPTR, TEXT_COLOR
 $0305 - $0305   SPR_ALLOC        (bitmap delle allocazioni sprite)
-$0306 - $0315   SPR_XTABLE, SPR_MSB
+$0306 - $0315   SPR_XTABLE, SPR_MSB (oppure IRQ_VEC_LO/HI $0314-$0315 con mux/lanes)
 $0316 - $031D   SPR_FRAME        (blocchi grafici per slot)
 $031E - $0322   INPUT_JOY, INPUT_PREV, INPUT_KEY, INPUT_KBDROW, SID_STATE
 $0323 - $032A   MATH_RESULT, MATH_RAND
 $0326 - $0334   SID_WAVE, SID_AD, SID_SR, SID_FREQ_LO, SID_FREQ_HI
-$0335 - $033A   SID_TIMER, SID_KIND, MATH_*, VIC_LINE
+$0335 - $033B   SID_TIMER, SID_KIND, MATH_*, VIC_LINE, INPUT_JOY1
+$033C - $0353   KBD_COUNT, KBD_ROW, KBD_MATRIX (scansione multi-tasto)
+$0354 - $0364   COLL_*_CACHE, VIC_SCROLL_*, MUS_*, TILE_* (collision, scroll, music, tilemap)
+$0365 - $0369   RASTER_SPLITS_N, RASTER_SPLIT_IDX, RASTER_FRM, RASTER_BASE_CTRL2, RASTER_CHAR_BASE_HI
 
 $D000 - $D02E   Registri VIC-II
 $D400 - $D41C   Registri SID
@@ -36,7 +44,7 @@ $DC00 - $DC0F   CIA 1 (joystick e matrice tastiera)
 
 | Regola | Motivo |
 |---|---|
-| L'engine usa **solo** `$02-$1F` e `$0300-$$033A` | Un gioco può usare `$20-$7F` senza conflitti, e due giochi non si pestano i piedi |
+| L'engine usa **solo** `$02-$1F` e `$0300-$0369` | Un gioco può usare `$20-$7F` senza conflitti, e due giochi non si pestano i piedi |
 | Il gioco **non** scrive mai nei registri hardware | L'unico modo per parlare con l'hardware è l'API dell'engine: il gioco resta portabile |
 | I dati sprite stanno in `$2000` | Indirizzo standard del VIC-II: il blocco 0 = `$2000/64` = `$80` |
 | Il codice sta sotto `$2000` | Così i dati grafici non vengono sovrascritti dal codice |

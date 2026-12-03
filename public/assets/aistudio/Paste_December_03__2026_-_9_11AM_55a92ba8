@@ -1,0 +1,918 @@
+// ─── ASTEROIDI ────────────────────────────────────────────
+// Gioco alla Asteroids per Commodore 64 (SeeLike / C64C).
+// Ruota la nave, accendi il motore, spara e frantuma gli
+// asteroidi: ogni colpo li divide in pezzi piu' piccoli e
+// veloci. Attenzione al disco volante che spara!
+//
+// Comandi: O / P ruotano, Q motore, SPAZIO spara, H iperspazio (oppure joystick in porta 2)
+//
+// Grafica: 8 sprite hardware VIC-II + multiplexer a interrupt raster (fino a 24 sprite virtuali). Suono: SID.
+// ──────────────────────────────────────────────────────────
+
+const byte NBP = 4;                // spari del giocatore
+const byte NBT = 6;                // + 2 spari del disco volante
+
+// ── C64: sprite hardware VIC-II con multiplexer a interrupt raster ──
+// Ogni oggetto e' uno sprite virtuale: si ordinano per Y a ogni quadro e un
+// interrupt raster riassegna i soli 8 sprite hardware man mano che il pennello
+// elettronico li ha finiti di disegnare. Suono: SID, tre voci, senza attese.
+const int WX = 320;
+const int WY = 200;
+const int WXH = 160;
+const int WYH = 100;
+const int PWX = 20480;
+const int PWY = 12800;
+const byte NAST = 12;
+const byte MAXLARGE = 6;
+const byte RAST[4] = [0, 5, 8, 12];
+const int RUFO = 11;
+const int RSHIP = 7;
+const int SHOTV = 18;
+const byte SHOTLIFE = 48;
+const int MAXV = 150;
+const byte ROTSPD = 2;
+const byte EXLEN = 16;
+const byte SHIPTHR = 1;
+byte thrusting;
+
+sprite SPRS = [
+    0, 0, 0, 0, 8, 0, 0, 8, 0, 0, 20, 0, 0, 20, 0, 0, 36, 0, 0, 34, 0,
+    0, 34, 0, 0, 66, 0, 0, 65, 0, 0, 129, 0, 0, 128, 128, 1, 0, 128, 1, 0, 128,
+    1, 8, 64, 2, 54, 64, 2, 193, 64, 7, 0, 224, 4, 0, 32, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 4, 0, 0, 12, 0, 0, 12, 0, 0, 18, 0, 0, 18, 0, 0, 34, 0,
+    0, 66, 0, 0, 66, 0, 0, 130, 0, 0, 129, 0, 1, 1, 0, 2, 1, 0, 2, 1, 0,
+    4, 49, 0, 7, 201, 0, 12, 4, 128, 0, 2, 128, 0, 1, 128, 0, 0, 128, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 3, 0, 0, 5, 0, 0, 9, 0, 0, 17, 0,
+    0, 33, 0, 0, 65, 0, 0, 65, 0, 0, 129, 0, 1, 2, 0, 2, 2, 0, 4, 2, 0,
+    9, 226, 0, 30, 18, 0, 0, 10, 0, 0, 10, 0, 0, 6, 0, 0, 2, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 64, 0, 1, 192, 0, 2, 128, 0, 12, 128,
+    0, 16, 128, 0, 96, 128, 0, 129, 0, 3, 1, 0, 4, 1, 0, 24, 2, 0, 60, 2, 0,
+    3, 194, 0, 0, 68, 0, 0, 36, 0, 0, 36, 0, 0, 20, 0, 0, 24, 0, 0, 8, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 96, 0, 1, 192, 0, 6, 64,
+    0, 56, 128, 0, 192, 128, 3, 1, 0, 12, 1, 0, 48, 2, 0, 14, 2, 0, 1, 132, 0,
+    0, 132, 0, 0, 72, 0, 0, 72, 0, 0, 80, 0, 0, 80, 0, 0, 32, 0, 0, 32, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 112, 0, 7, 160,
+    0, 120, 32, 7, 128, 64, 56, 0, 128, 24, 1, 0, 4, 1, 0, 3, 2, 0, 0, 132, 0,
+    0, 132, 0, 0, 136, 0, 0, 144, 0, 0, 96, 0, 0, 96, 0, 0, 64, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    63, 255, 248, 16, 0, 16, 8, 0, 32, 4, 0, 64, 2, 0, 128, 1, 1, 0, 1, 6, 0,
+    1, 8, 0, 1, 16, 0, 1, 32, 0, 1, 64, 0, 1, 128, 0, 1, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 28, 0, 0, 11, 240, 0,
+    8, 15, 192, 4, 0, 56, 2, 0, 48, 2, 0, 192, 1, 1, 0, 1, 6, 0, 2, 24, 0,
+    2, 32, 0, 2, 192, 0, 7, 0, 0, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 12, 0, 0, 11, 0, 0, 4, 224, 0,
+    4, 28, 0, 2, 3, 0, 2, 0, 224, 1, 0, 24, 1, 0, 96, 2, 3, 128, 2, 28, 0,
+    4, 96, 0, 7, 128, 0, 12, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 4, 0, 0, 7, 0, 0, 2, 192, 0, 2, 32, 0,
+    2, 24, 0, 1, 6, 0, 1, 1, 0, 2, 0, 192, 2, 0, 48, 4, 0, 56, 8, 15, 192,
+    11, 240, 0, 28, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 1, 0, 0, 1, 128, 0, 1, 64, 0, 1, 32, 0, 1, 16, 0, 1, 8, 0,
+    1, 6, 0, 1, 1, 0, 2, 0, 128, 4, 0, 64, 8, 0, 32, 16, 0, 16, 63, 255, 248,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 64, 0, 0, 96, 0, 0, 96, 0, 0, 80, 0, 0, 136, 0, 0, 132, 0,
+    0, 132, 0, 3, 2, 0, 4, 1, 0, 24, 1, 0, 56, 0, 128, 7, 128, 64, 0, 120, 32,
+    0, 7, 160, 0, 0, 112, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 32, 0, 0, 48, 0, 0, 80, 0, 0, 72, 0, 0, 72, 0, 0, 68, 0, 0, 132, 0,
+    1, 130, 0, 14, 2, 0, 48, 1, 0, 12, 1, 0, 3, 0, 128, 0, 224, 128, 0, 24, 64,
+    0, 6, 64, 0, 1, 160, 0, 0, 96, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 8, 0, 0, 8, 0, 0, 20, 0, 0, 20, 0, 0, 36, 0, 0, 36, 0, 3, 194, 0,
+    60, 2, 0, 24, 2, 0, 4, 1, 0, 3, 1, 0, 0, 129, 0, 0, 96, 128, 0, 16, 128,
+    0, 12, 128, 0, 2, 128, 0, 1, 192, 0, 0, 64, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 2, 0, 0, 6, 0, 0, 10, 0, 0, 10, 0, 30, 18, 0, 9, 226, 0,
+    4, 2, 0, 2, 2, 0, 1, 2, 0, 0, 129, 0, 0, 65, 0, 0, 65, 0, 0, 33, 0,
+    0, 17, 0, 0, 9, 0, 0, 5, 0, 0, 3, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 128, 0, 1, 128, 0, 2, 128, 12, 5, 0, 7, 201, 0, 4, 49, 0,
+    2, 1, 0, 2, 1, 0, 1, 1, 0, 0, 130, 0, 0, 130, 0, 0, 66, 0, 0, 66, 0,
+    0, 34, 0, 0, 18, 0, 0, 20, 0, 0, 12, 0, 0, 12, 0, 0, 4, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 4, 0, 32, 7, 0, 224, 2, 193, 64, 2, 54, 64, 1, 8, 64,
+    1, 0, 128, 1, 0, 128, 0, 128, 128, 0, 129, 0, 0, 65, 0, 0, 66, 0, 0, 34, 0,
+    0, 34, 0, 0, 36, 0, 0, 20, 0, 0, 20, 0, 0, 8, 0, 0, 8, 0, 0, 0, 0,
+    0, 0, 0, 1, 0, 0, 1, 128, 0, 1, 64, 0, 1, 32, 48, 0, 147, 224, 0, 140, 32,
+    0, 128, 64, 0, 128, 64, 0, 128, 128, 0, 129, 0, 0, 65, 0, 0, 66, 0, 0, 66, 0,
+    0, 68, 0, 0, 72, 0, 0, 72, 0, 0, 48, 0, 0, 48, 0, 0, 32, 0, 0, 0, 0,
+    0, 0, 0, 0, 64, 0, 0, 96, 0, 0, 80, 0, 0, 80, 0, 0, 72, 120, 0, 71, 144,
+    0, 64, 32, 0, 64, 64, 0, 64, 128, 0, 129, 0, 0, 130, 0, 0, 130, 0, 0, 132, 0,
+    0, 136, 0, 0, 144, 0, 0, 160, 0, 0, 192, 0, 0, 128, 0, 0, 0, 0, 0, 0, 0,
+    0, 16, 0, 0, 24, 0, 0, 40, 0, 0, 36, 0, 0, 36, 0, 0, 34, 0, 0, 67, 192,
+    0, 64, 60, 0, 64, 24, 0, 128, 32, 0, 128, 192, 0, 129, 0, 1, 6, 0, 1, 8, 0,
+    1, 48, 0, 1, 64, 0, 3, 128, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 4, 0, 0, 4, 0, 0, 10, 0, 0, 10, 0, 0, 18, 0, 0, 18, 0, 0, 33, 0,
+    0, 33, 128, 0, 64, 112, 0, 64, 12, 0, 128, 48, 0, 128, 192, 1, 3, 0, 1, 28, 0,
+    2, 96, 0, 3, 128, 0, 6, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 2, 0, 0, 6, 0, 0, 6, 0, 0, 9, 0, 0, 17, 0, 0, 33, 0,
+    0, 33, 0, 0, 64, 192, 0, 128, 32, 0, 128, 24, 1, 0, 28, 2, 1, 224, 4, 30, 0,
+    5, 224, 0, 14, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 128, 0, 1, 128, 0, 2, 128, 0, 4, 128, 0, 8, 128, 0, 16, 128,
+    0, 96, 128, 0, 128, 128, 1, 0, 64, 2, 0, 32, 4, 0, 16, 8, 0, 8, 31, 255, 252,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 32, 0, 0, 224, 0, 3, 64, 0, 4, 64,
+    0, 24, 64, 0, 96, 128, 0, 128, 128, 3, 0, 64, 12, 0, 64, 28, 0, 32, 3, 240, 16,
+    0, 15, 208, 0, 0, 56, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 48, 0, 1, 224, 0, 14, 32,
+    0, 48, 64, 1, 192, 64, 14, 0, 128, 48, 0, 128, 14, 0, 64, 1, 192, 64, 0, 48, 32,
+    0, 14, 32, 0, 1, 208, 0, 0, 48, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 56, 0, 15, 208,
+    3, 240, 16, 28, 0, 32, 12, 0, 64, 3, 0, 64, 0, 128, 128, 0, 96, 128, 0, 24, 64,
+    0, 4, 64, 0, 3, 64, 0, 0, 224, 0, 0, 32, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    31, 255, 252, 8, 0, 8, 4, 0, 16, 2, 0, 32, 1, 0, 64, 0, 128, 128, 0, 96, 128,
+    0, 16, 128, 0, 8, 128, 0, 4, 128, 0, 2, 128, 0, 1, 128, 0, 0, 128, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 14, 0, 0, 5, 224, 0,
+    4, 30, 0, 2, 1, 224, 1, 0, 28, 0, 128, 24, 0, 128, 32, 0, 64, 192, 0, 33, 0,
+    0, 33, 0, 0, 17, 0, 0, 10, 0, 0, 6, 0, 0, 6, 0, 0, 2, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 6, 0, 0, 5, 128, 0, 2, 96, 0,
+    2, 24, 0, 1, 7, 0, 1, 0, 192, 0, 128, 48, 0, 128, 12, 0, 64, 112, 0, 65, 128,
+    0, 33, 0, 0, 34, 0, 0, 18, 0, 0, 18, 0, 0, 10, 0, 0, 12, 0, 0, 4, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 3, 128, 0, 1, 64, 0, 1, 48, 0,
+    1, 8, 0, 1, 6, 0, 0, 129, 0, 0, 128, 192, 0, 128, 32, 0, 64, 24, 0, 64, 60,
+    0, 67, 192, 0, 36, 0, 0, 36, 0, 0, 40, 0, 0, 40, 0, 0, 16, 0, 0, 16, 0,
+    0, 0, 0, 0, 0, 0, 0, 128, 0, 0, 192, 0, 0, 160, 0, 0, 144, 0, 0, 136, 0,
+    0, 132, 0, 0, 130, 0, 0, 130, 0, 0, 129, 0, 0, 64, 128, 0, 64, 64, 0, 64, 32,
+    0, 71, 144, 0, 72, 120, 0, 80, 0, 0, 80, 0, 0, 96, 0, 0, 64, 0, 0, 0, 0,
+    0, 0, 0, 0, 32, 0, 0, 48, 0, 0, 48, 0, 0, 40, 0, 0, 72, 0, 0, 68, 0,
+    0, 66, 0, 0, 66, 0, 0, 65, 0, 0, 65, 0, 0, 128, 128, 0, 128, 64, 0, 128, 64,
+    0, 140, 32, 0, 147, 224, 0, 160, 48, 1, 64, 0, 1, 128, 0, 1, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 15, 0, 0, 8, 252, 0, 16, 3, 192, 16, 0, 32, 32, 0, 16,
+    32, 0, 16, 64, 0, 8, 64, 0, 8, 32, 0, 16, 32, 0, 16, 16, 0, 16, 8, 0, 32,
+    8, 0, 32, 6, 0, 64, 1, 128, 64, 0, 96, 128, 0, 24, 128, 0, 7, 0, 0, 1, 0,
+    0, 0, 0, 0, 24, 0, 0, 102, 0, 1, 129, 128, 2, 0, 64, 12, 0, 32, 16, 0, 16,
+    32, 0, 8, 32, 0, 4, 16, 0, 2, 16, 0, 4, 16, 0, 4, 16, 0, 8, 8, 0, 16,
+    8, 0, 16, 4, 0, 32, 4, 0, 64, 2, 0, 128, 1, 1, 0, 1, 14, 0, 0, 240, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 7, 0, 0, 56, 128, 0, 64, 128,
+    0, 64, 64, 0, 128, 64, 0, 128, 32, 1, 0, 64, 1, 0, 64, 2, 0, 128, 1, 0, 128,
+    1, 1, 0, 0, 130, 0, 0, 124, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 192, 0, 0, 191, 128, 1, 0, 128,
+    1, 0, 64, 2, 0, 64, 2, 0, 64, 2, 0, 64, 1, 0, 64, 1, 0, 64, 0, 128, 64,
+    0, 131, 192, 0, 76, 0, 0, 48, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 24, 0,
+    0, 38, 0, 0, 66, 0, 0, 65, 0, 0, 129, 0, 0, 129, 0, 0, 66, 0, 0, 60, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 62, 0, 0, 194, 0, 0, 130, 0, 0, 66, 0, 0, 66, 0, 0, 68, 0, 0, 60, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 126, 0, 0, 66, 0, 0, 129, 0, 0, 129, 0, 0, 129, 0,
+    1, 0, 128, 1, 255, 128, 6, 0, 64, 8, 0, 32, 16, 0, 24, 96, 0, 4, 255, 255, 254,
+    64, 0, 4, 32, 0, 8, 24, 0, 16, 4, 0, 32, 2, 0, 64, 1, 255, 128, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 24, 0, 0, 24, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 8, 0, 0, 36, 0, 0, 0, 0, 0, 66, 0, 0, 0, 0, 0, 36, 0, 0, 8, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 34, 0, 1, 0, 0,
+    0, 0, 128, 0, 0, 0, 0, 0, 0, 2, 0, 64, 0, 0, 0, 0, 0, 0, 1, 0, 0,
+    0, 0, 128, 0, 68, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 66, 0, 0, 0, 0, 2, 0, 64, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 8, 0, 16, 0, 0, 0, 0, 0, 0, 0, 0, 0, 8, 0, 16, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 2, 0, 64, 0, 0, 0, 0, 66, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 4, 0, 0, 0, 0, 16, 0, 0, 0, 32, 0, 0, 0, 0, 0, 0, 0, 2,
+    0, 0, 0, 0, 0, 0, 64, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0,
+    64, 0, 0, 0, 0, 0, 0, 0, 4, 0, 0, 0, 8, 0, 0, 0, 0, 32, 0, 0, 0
+];
+
+const byte NV = 24;
+byte NY[24];           // sprite virtuali (non ordinati)
+word NXX[24];
+byte NBK[24];
+byte NCL[24];
+byte IDX[24];
+byte NVC;
+byte CY[24];           // lista ordinata che legge l'interrupt
+word CXX[24];
+byte CBK[24];
+byte CCL[24];
+byte CN;
+byte MI;
+byte PH = 9;
+byte LOCK;
+byte FRM;
+byte BASEB;
+byte MASKT[9] = [0, 1, 3, 7, 15, 31, 63, 127, 255];
+byte msg_t;
+byte msg_k;
+byte SCH[3];           // canali del suono: durata, nota, passo
+byte SNO[3];
+int SST[3];
+byte SWV[3];
+
+func place(byte h, byte i) {
+    sprite_pos(h, CXX[i], CY[i]);
+    sprite_data(h, CBK[i]);
+    sprite_color(h, CCL[i]);
+}
+
+irq func mpx() {
+    ack_raster_irq();
+    if (PH == 9 || PH == 0) {
+        FRM++;
+        if (LOCK != 0) {
+            next_raster(4);
+        } else {
+            PH = 1;
+            byte n = CN;
+            if (n > 8) { n = 8; }
+            sprite_enable(MASKT[n]);
+            for (byte i = 0; i < n; i++) { place(i, i); }
+            MI = 8;
+            if (CN > 8) {
+                next_raster(word(CY[0]) + 22);
+            } else {
+                PH = 9;
+                next_raster(4);
+            }
+        }
+    } else {
+        byte go = 1;
+        while (go != 0) {
+            if (MI >= CN) {
+                PH = 9;
+                next_raster(4);
+                go = 0;
+            } else {
+                word ln = word(CY[MI - 8]) + 22;
+                if (raster_line() < ln) {
+                    next_raster(ln);
+                    go = 0;
+                } else {
+                    place(MI & 7, MI);
+                    MI++;
+                }
+            }
+        }
+    }
+}
+
+func add_v(int px, int py, byte frame, byte col) {
+    if (NVC >= NV) { return; }
+    NXX[NVC] = word(12 + (px >> 6));
+    NY[NVC] = byte(40 + (py >> 6));
+    NBK[NVC] = BASEB + frame;
+    NCL[NVC] = col;
+    NVC++;
+}
+
+func sort_v() {
+    for (byte i = 0; i < NVC; i++) { IDX[i] = i; }
+    for (byte i = 1; i < NVC; i++) {
+        byte k = IDX[i];
+        byte y = NY[k];
+        byte j = i;
+        while (j > 0 && NY[IDX[j - 1]] > y) {
+            IDX[j] = IDX[j - 1];
+            j--;
+        }
+        IDX[j] = k;
+    }
+}
+
+func publish() {
+    sort_v();
+    byte done = 0;
+    while (done == 0) {
+        LOCK = 1;
+        if (PH == 9) {
+            for (byte i = 0; i < NVC; i++) {
+                byte k = IDX[i];
+                CY[i] = NY[k];
+                CXX[i] = NXX[k];
+                CBK[i] = NBK[k];
+                CCL[i] = NCL[k];
+            }
+            CN = NVC;
+            done = 1;
+        }
+        LOCK = 0;
+    }
+}
+
+// ── suono ─────────────────────────────────────────────────
+func snd(byte ch, byte nota, int passo, byte durata, byte onda) {
+    SCH[ch] = durata;
+    SNO[ch] = nota;
+    SST[ch] = passo;
+    SWV[ch] = onda;
+    byte v = VOICE1;
+    if (ch == 1) { v = VOICE2; }
+    if (ch == 2) { v = VOICE3; }
+    sid_play(v, nota, onda);
+}
+
+byte SF_CH[15] = [0, 0, 1, 1, 1, 1, 0, 0, 0, 0, 2, 2, 1, 2, 2];
+byte SF_NO[15] = [90, 0, 30, 38, 48, 36, 0, 50, 70, 40, 100, 64, 18, 24, 20];
+int SF_ST[15] = [-9, 0, -1, -1, -2, -1, 0, 3, 4, 6, -5, 0, 0, 0, 0];
+byte SF_LN[15] = [7, 0, 26, 16, 9, 44, 0, 14, 18, 10, 9, 4, 3, 6, 6];
+byte SF_WV[15] = [SAWTOOTH, 0, NOISE, NOISE, NOISE, NOISE, 0, TRIANGLE, TRIANGLE, TRIANGLE, SAWTOOTH, SAWTOOTH, NOISE, TRIANGLE, TRIANGLE];
+
+func plat_sfx(byte n) {
+    byte ch = SF_CH[n];
+    if (n >= 11 && SCH[ch] != 0) { return; }
+    byte no = SF_NO[n];
+    if (n == 11) { no = byte(64 + ((frame_n >> 3) & 1) * 8); }
+    snd(ch, no, SF_ST[n], SF_LN[n], SF_WV[n]);
+}
+
+func plat_tick() {
+    for (byte c = 0; c < 3; c++) {
+        if (SCH[c] != 0) {
+            SCH[c]--;
+            byte v = VOICE1;
+            if (c == 1) { v = VOICE2; }
+            if (c == 2) { v = VOICE3; }
+            if (SCH[c] == 0) { sid_gate(v, 0); }
+            else {
+                SNO[c] = byte(int(SNO[c]) + SST[c]);
+                if (SST[c] != 0) { sid_note(v, SNO[c]); }
+            }
+        }
+    }
+}
+
+// ── schermo ───────────────────────────────────────────────
+byte lastf;
+func plat_wait() {
+    while (FRM == lastf) { }
+    byte d = FRM - lastf;
+    if (d > 3) { d = 3; }
+    dtf = d;
+    lastf = FRM;
+}
+
+func text_msg(byte y, string s) {
+    print_at(14, y, s);
+}
+
+func plat_hud() {
+    print_at(0, 0, "                                        ");
+    print_at(1, 0, "PUNTI ", score);
+    print_at(15, 0, "REC ", hiscore);
+    print_at(30, 0, "NAVI ", lives);
+    hud_dirty = 0;
+}
+
+func plat_new_wave() {
+    msg_t = 70;
+    msg_k = 1;
+}
+
+func plat_new_game() {
+    clear_screen();
+    plat_hud();
+}
+
+func plat_gameover() {
+    msg_t = 160;
+    msg_k = 2;
+}
+
+func plat_draw() {
+    NVC = 0;
+    for (byte i = 0; i < NAST; i++) {
+        if (AS[i] != 0) {
+            byte col = 15;
+            if (AS[i] == 1) { col = 7; }
+            add_v(AX[i], AY[i], 32 + (3 - AS[i]) * 2 + (AK[i] & 1), col);
+        }
+    }
+    if (ship_on) {
+        if (inv == 0 || (frame_n & 4) != 0) {
+            byte c = 1;
+            if (thrusting != 0) { c = 7; }
+            add_v(SX, SY, SA, c);
+        }
+    }
+    if (UON) { add_v(UX, UY, 38, 5); }
+    for (byte b = 0; b < NBT; b++) {
+        if (BL[b] != 0) {
+            byte col = 7;
+            if (b >= NBP) { col = 10; }
+            add_v(BX[b], BY[b], 39, col);
+        }
+    }
+    for (byte e = 0; e < 4; e++) {
+        if (EXT[e] != 0) { add_v(EXX[e], EXY[e], 40 + ((EXT[e] - 1) >> 2), 8 + (EXS[e] & 1)); }
+    }
+    publish();
+    if (hud_dirty) { plat_hud(); }
+    if (msg_t > 0) {
+        if (msg_k == 1) { print_at(14, 12, "ONDATA ", wave, " "); }
+        else { print_at(13, 12, "FINE PARTITA"); }
+        msg_t--;
+        if (msg_t == 0) { print_at(13, 12, "                "); }
+    }
+}
+
+func byte plat_input() {
+    byte r = 0;
+    byte j = joy(2) | joy(1);
+    if ((j & JOY_LEFT) != 0 || key_down(KEY_O)) { r = r | 1; }
+    if ((j & JOY_RIGHT) != 0 || key_down(KEY_P)) { r = r | 2; }
+    if ((j & JOY_UP) != 0 || key_down(KEY_Q)) { r = r | 4; }
+    if ((j & JOY_FIRE) != 0 || key_down(KEY_SPACE)) { r = r | 8; }
+    if ((j & JOY_DOWN) != 0 || key_down(KEY_H)) { r = r | 16; }
+    thrusting = (r >> 2) & 1;
+    return r;
+}
+
+func plat_title() {
+    NVC = 0;
+    publish();
+    clear_screen();
+    text_color(1);
+    print_at(14, 4, "ASTEROIDI");
+    text_color(15);
+    print_at(5, 8, "O / P  RUOTA     Q  MOTORE");
+    print_at(5, 10, "SPAZIO SPARA   H IPERSPAZIO");
+    print_at(5, 12, "O JOYSTICK IN PORTA 2");
+    text_color(7);
+    print_at(4, 16, "ASTEROIDI 20/50/100  UFO 200");
+    text_color(1);
+    print_at(9, 22, "PREMI FUOCO PER GIOCARE");
+    if (hiscore > 0) { print_at(13, 24, "RECORD ", hiscore); }
+    while ((plat_input() & 8) != 0) { }
+    while ((plat_input() & 8) == 0) { }
+    while ((plat_input() & 8) != 0) { }
+}
+
+func plat_init() {
+    border_color(0);
+    screen_color(0);
+    text_color(1);
+    sid_vol(15);
+    sid_adsr(VOICE1, 0, 9, 0, 9);
+    sid_adsr(VOICE2, 0, 11, 0, 11);
+    sid_adsr(VOICE3, 0, 9, 0, 9);
+    BASEB = sprite_block(SPRS, 0);
+    set_irq_vector(mpx);
+    enable_raster_irq(4);
+}
+
+
+// ── stato del gioco ───────────────────────────────────────
+// posizioni in 1/64 di punto, velocita' in 1/64 di punto per quadro
+
+int AX[12];                  // asteroidi
+int AY[12];
+int AVX[12];
+int AVY[12];
+byte AS[12];                 // 0 = libero, 1 piccolo, 2 medio, 3 grande
+byte AK[12];                 // variante della forma
+
+int BX[6];                         // proiettili
+int BY[6];
+int BVX[6];
+int BVY[6];
+byte BL[6];                        // durata residua, 0 = libero
+
+int EXX[4];                        // esplosioni
+int EXY[4];
+byte EXT[4];
+byte EXS[4];
+
+int SX;                            // nave
+int SY;
+int SVX;
+int SVY;
+byte SA;                           // angolo 0..31, 0 = verso l'alto
+byte ship_on;
+byte inv;                          // invulnerabilita' dopo la rinascita
+word dead_t;
+byte rot_t;
+byte fire_old;
+byte hyp_old;
+
+int UX;                            // disco volante
+int UY;
+int UVX;
+byte UON;
+byte UDIR;
+word UT;
+byte UFIRE;
+
+byte lives;
+byte wave;
+ulong score;
+ulong hiscore;
+ulong next_life;
+byte hud_dirty;
+byte dtf = 1;                        // quadri trascorsi dall'ultimo aggiornamento (1..3)
+byte beat_t;
+byte beat_n;
+word frame_n;
+byte clear_t;
+byte over_t;
+
+// seno e coseno della direzione (32 angoli), scala 12
+int TX[32] = [0, 2, 5, 7, 8, 10, 11, 12, 12, 12, 11, 10, 8, 7, 5, 2, 0, -2, -5, -7, -8, -10, -11, -12, -12, -12, -11, -10, -8, -7, -5, -2];
+int TY[32] = [-12, -12, -11, -10, -8, -7, -5, -2, 0, 2, 5, 7, 8, 10, 11, 12, 12, 12, 11, 10, 8, 7, 5, 2, 0, -2, -5, -7, -8, -10, -11, -12];
+
+func int iabs(int v) {
+    if (v < 0) { return 0 - v; }
+    return v;
+}
+
+func int clampv(int v, int m) {
+    if (v > m) { return m; }
+    if (v < 0 - m) { return 0 - m; }
+    return v;
+}
+
+func int mv(int v) {
+    if (dtf == 1) { return v; }
+    if (dtf == 2) { return v + v; }
+    return v + v + v;
+}
+
+func int wrapx(int v) {
+    if (v < 0) { return v + PWX; }
+    if (v >= PWX) { return v - PWX; }
+    return v;
+}
+
+func int wrapy(int v) {
+    if (v < 0) { return v + PWY; }
+    if (v >= PWY) { return v - PWY; }
+    return v;
+}
+
+func add_score(word n) {
+    score = score + n;
+    if (score > hiscore) { hiscore = score; }
+    if (score >= next_life) {
+        next_life = next_life + 10000;
+        if (lives < 9) { lives++; }
+        plat_sfx(8);
+    }
+    hud_dirty = 1;
+}
+
+func byte free_ast() {
+    for (byte i = 0; i < NAST; i++) {
+        if (AS[i] == 0) { return i; }
+    }
+    return 255;
+}
+
+func byte count_ast() {
+    byte n = 0;
+    for (byte i = 0; i < NAST; i++) {
+        if (AS[i] != 0) { n++; }
+    }
+    return n;
+}
+
+func start_expl(int x, int y, byte s) {
+    for (byte i = 0; i < 4; i++) {
+        if (EXT[i] == 0) {
+            EXX[i] = x; EXY[i] = y; EXT[i] = 1; EXS[i] = s;
+            return;
+        }
+    }
+}
+
+func set_ast_speed(byte i, byte s) {
+    int v = 6 + rnd(10) + (s * 7);
+    int w = 6 + rnd(10) + (s * 5);
+    if (rnd(2) == 0) { v = 0 - v; }
+    if (rnd(2) == 0) { w = 0 - w; }
+    AVX[i] = v;
+    AVY[i] = w;
+}
+
+func spawn_large() {
+    byte i = free_ast();
+    if (i == 255) { return; }
+    if (rnd(2) == 0) {
+        AX[i] = 0;
+        AY[i] = int(rnd(WYH)) * 128;
+    } else {
+        AY[i] = 0;
+        AX[i] = int(rnd(WXH)) * 128;
+    }
+    AS[i] = 3;
+    AK[i] = rnd(3);
+    set_ast_speed(i, 0);
+}
+
+func new_wave() {
+    byte n = 3 + wave;
+    if (n > MAXLARGE) { n = MAXLARGE; }
+    for (byte i = 0; i < NAST; i++) { AS[i] = 0; }
+    for (byte k = 0; k < n; k++) { spawn_large(); }
+    UON = 0;
+    UT = 500 + word(rnd(200));
+    beat_t = 0;
+    plat_new_wave();
+}
+
+func new_ship() {
+    SX = PWX / 2;
+    SY = PWY / 2;
+    SVX = 0; SVY = 0;
+    SA = 0;
+    ship_on = 1;
+    inv = 90;
+}
+
+func new_game() {
+    score = 0;
+    next_life = 10000;
+    lives = 3;
+    wave = 1;
+    hud_dirty = 1;
+    for (byte i = 0; i < NBT; i++) { BL[i] = 0; }
+    for (byte i = 0; i < 4; i++) { EXT[i] = 0; }
+    UON = 0;
+    dead_t = 0;
+    clear_t = 0;
+    over_t = 0;
+    beat_t = 30;
+    beat_n = 0;
+    plat_new_game();
+    new_wave();
+    new_ship();
+}
+
+// ── colpi ─────────────────────────────────────────────────
+func fire_shot() {
+    for (byte i = 0; i < NBP; i++) {
+        if (BL[i] == 0) {
+            BX[i] = wrapx(SX + TX[SA] * 40);
+            BY[i] = wrapy(SY + TY[SA] * 40);
+            BVX[i] = TX[SA] * SHOTV;
+            BVY[i] = TY[SA] * SHOTV;
+            BL[i] = SHOTLIFE;
+            plat_sfx(0);
+            return;
+        }
+    }
+}
+
+func ufo_fire() {
+    for (byte i = NBP; i < NBT; i++) {
+        if (BL[i] == 0) {
+            // direzione verso la nave: minimo prodotto vettoriale con prodotto scalare positivo
+            int dx = (SX - UX) / 64;
+            int dy = (SY - UY) / 64;
+            byte a = 0;
+            int best = 32000;
+            for (byte k = 0; k < 32; k++) {
+                if (TX[k] * dx + TY[k] * dy > 0) {
+                    int e = iabs(TX[k] * dy - TY[k] * dx);
+                    if (e < best) { best = e; a = k; }
+                }
+            }
+            if (rnd(3) != 0) { a = (a + rnd(5) + 30) & 31; }
+            BX[i] = UX; BY[i] = UY;
+            BVX[i] = TX[a] * 5;
+            BVY[i] = TY[a] * 5;
+            BL[i] = SHOTLIFE;
+            plat_sfx(10);
+            return;
+        }
+    }
+}
+
+// colpisce un asteroide: lo divide o lo distrugge
+func hit_ast(byte i) {
+    byte s = AS[i];
+    int x = AX[i];
+    int y = AY[i];
+    if (s == 3) { add_score(20); plat_sfx(2); }
+    else if (s == 2) { add_score(50); plat_sfx(3); }
+    else { add_score(100); plat_sfx(4); }
+    start_expl(x, y, s);
+    if (s > 1) {
+        AS[i] = s - 1;
+        AK[i] = rnd(3);
+        set_ast_speed(i, 4 - s);
+        byte j = free_ast();
+        if (j != 255) {
+            AS[j] = s - 1;
+            AK[j] = rnd(3);
+            AX[j] = x; AY[j] = y;
+            set_ast_speed(j, 4 - s);
+        }
+    } else {
+        AS[i] = 0;
+    }
+}
+
+func kill_ship() {
+    ship_on = 0;
+    start_expl(SX, SY, 3);
+    start_expl(SX + 300, SY - 200, 2);
+    plat_sfx(5);
+    dead_t = 120;
+    if (lives > 0) { lives--; }
+    hud_dirty = 1;
+}
+
+func byte near(int x1, int y1, int x2, int y2, int r) {
+    int dx = iabs(x1 - x2) >> 6;
+    int dy = iabs(y1 - y2) >> 6;
+    // tiene conto dello spigolo opposto dello schermo
+    if (dx > WXH) { dx = WX - dx; }
+    if (dy > WYH) { dy = WY - dy; }
+    if (dx >= r) { return 0; }
+    if (dy >= r) { return 0; }
+    if (dx + dy > r + r / 2) { return 0; }
+    return 1;
+}
+
+// ── un quadro di gioco ────────────────────────────────────
+func update() {
+    frame_n++;
+    byte inp = plat_input();
+
+    // nave
+    if (ship_on) {
+        if (inp & 3) {
+            rot_t = rot_t + dtf;
+            if (rot_t >= ROTSPD) {
+                rot_t = 0;
+                if (inp & 1) { SA = (SA + 31) & 31; }
+                if (inp & 2) { SA = (SA + 1) & 31; }
+            }
+        } else { rot_t = ROTSPD; }
+        if (inp & 4) {
+            SVX = clampv(SVX + mv(TX[SA]), MAXV);
+            SVY = clampv(SVY + mv(TY[SA]), MAXV);
+            if ((frame_n & 7) == 0) { plat_sfx(12); }
+        }
+        if ((frame_n & 3) < dtf) {
+            SVX = SVX - SVX / 40;
+            SVY = SVY - SVY / 40;
+        }
+        SX = wrapx(SX + mv(SVX));
+        SY = wrapy(SY + mv(SVY));
+        if (inp & 8) {
+            if (fire_old == 0) { fire_shot(); }
+            fire_old = 1;
+        } else { fire_old = 0; }
+        if (inp & 16) {
+            if (hyp_old == 0) {
+                hyp_old = 1;
+                SX = int(rnd(WXH)) * 128;
+                SY = int(rnd(WYH)) * 128;
+                SVX = 0; SVY = 0;
+                plat_sfx(9);
+                if (rnd(8) == 0) { kill_ship(); }
+            }
+        } else { hyp_old = 0; }
+        if (inv > 0) { inv--; }
+    } else {
+        fire_old = 1;
+        if (dead_t > 0) { dead_t--; }
+        else if (lives > 0) {
+            // rinasce solo se il centro e' libero
+            byte clearc = 1;
+            for (byte i = 0; i < NAST; i++) {
+                if (AS[i] != 0) {
+                    if (near(AX[i], AY[i], PWX / 2, PWY / 2, 40) != 0) { clearc = 0; }
+                }
+            }
+            if (clearc) { new_ship(); }
+        } else {
+            if (over_t == 0) { over_t = 1; plat_gameover(); }
+        }
+    }
+
+    // asteroidi
+    for (byte i = 0; i < NAST; i++) {
+        if (AS[i] != 0) {
+            AX[i] = wrapx(AX[i] + mv(AVX[i]));
+            AY[i] = wrapy(AY[i] + mv(AVY[i]));
+        }
+    }
+
+    // proiettili
+    for (byte b = 0; b < NBT; b++) {
+        if (BL[b] != 0) {
+            BX[b] = wrapx(BX[b] + mv(BVX[b]));
+            BY[b] = wrapy(BY[b] + mv(BVY[b]));
+            if (BL[b] > dtf) { BL[b] = BL[b] - dtf; } else { BL[b] = 0; }
+            if (b < NBP) {
+                for (byte i = 0; i < NAST; i++) {
+                    if (AS[i] != 0 && BL[b] != 0) {
+                        if (near(BX[b], BY[b], AX[i], AY[i], RAST[AS[i]]) != 0) {
+                            BL[b] = 0;
+                            hit_ast(i);
+                        }
+                    }
+                }
+                if (UON && BL[b] != 0) {
+                    if (near(BX[b], BY[b], UX, UY, RUFO) != 0) {
+                        BL[b] = 0;
+                        UON = 0;
+                        start_expl(UX, UY, 3);
+                        add_score(200);
+                        plat_sfx(2);
+                        UT = 600 + word(rnd(250));
+                    }
+                }
+            } else {
+                if (ship_on && inv == 0) {
+                    if (near(BX[b], BY[b], SX, SY, RSHIP + 1) != 0) {
+                        BL[b] = 0;
+                        kill_ship();
+                    }
+                }
+            }
+        }
+    }
+
+    // la nave contro asteroidi e disco volante
+    if (ship_on && inv == 0) {
+        for (byte i = 0; i < NAST; i++) {
+            if (AS[i] != 0 && ship_on) {
+                if (near(SX, SY, AX[i], AY[i], RAST[AS[i]] + RSHIP) != 0) {
+                    hit_ast(i);
+                    kill_ship();
+                }
+            }
+        }
+        if (UON && ship_on) {
+            if (near(SX, SY, UX, UY, RUFO + RSHIP) != 0) {
+                UON = 0;
+                start_expl(UX, UY, 3);
+                kill_ship();
+            }
+        }
+    }
+
+    // disco volante
+    if (UON) {
+        UX = UX + mv(UVX);
+        if ((frame_n & 15) == 0) { UY = wrapy(UY + (int(rnd(5)) - 2) * 128); }
+        if (UX < 0 || UX >= PWX) { UON = 0; UT = 500 + word(rnd(300)); }
+        UFIRE++;
+        if (UFIRE >= 70 && ship_on) { UFIRE = 0; ufo_fire(); }
+        if ((frame_n & 7) == 0) { plat_sfx(11); }
+    } else if (ship_on) {
+        if (UT > 0) { UT--; }
+        else if (count_ast() > 0) {
+            UON = 1;
+            UFIRE = 0;
+            UY = int(rnd(WYH)) * 128;
+            if (rnd(2) == 0) { UX = 0; UVX = 24 + wave * 2; }
+            else { UX = PWX - 1; UVX = 0 - 24 - wave * 2; }
+            if (UVX > 60) { UVX = 60; }
+            if (UVX < 0 - 60) { UVX = 0 - 60; }
+        }
+    }
+
+    // esplosioni
+    for (byte e = 0; e < 4; e++) {
+        if (EXT[e] != 0) {
+            EXT[e] = EXT[e] + dtf;
+            if (EXT[e] > EXLEN) { EXT[e] = 0; }
+        }
+    }
+
+    // battito di sottofondo
+    if (ship_on && count_ast() > 0) {
+        if (beat_t > 0) { beat_t--; }
+        else {
+            plat_sfx(13 + (beat_n & 1));
+            beat_n++;
+            byte n = count_ast();
+            beat_t = 55 - n * 2;
+            if (beat_t < 14) { beat_t = 14; }
+        }
+    }
+
+    // ondata finita
+    if (count_ast() == 0 && UON == 0) {
+        clear_t++;
+        if (clear_t >= 90) {
+            clear_t = 0;
+            if (wave < 20) { wave++; }
+            plat_sfx(7);
+            new_wave();
+            for (byte b = 0; b < NBT; b++) { BL[b] = 0; }
+        }
+    } else { clear_t = 0; }
+}
+
+func play_game() {
+    new_game();
+    while (1) {
+        update();
+        plat_draw();
+        plat_tick();
+        plat_wait();
+        if (over_t != 0) {
+            over_t++;
+            if (over_t > 160) { return; }
+        }
+    }
+}
+
+func main() {
+    hiscore = 0;
+    plat_init();
+    while (1) {
+        plat_title();
+        play_game();
+    }
+}

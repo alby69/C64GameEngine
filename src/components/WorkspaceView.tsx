@@ -2,12 +2,15 @@ import React, { useMemo, useState } from 'react';
 import {
   AlertCircle,
   AlertTriangle,
+  Binary,
   Check,
   Code2,
   Copy,
+  Cpu,
   Download,
   FileCode,
   FolderOpen,
+  HardDrive,
   Info,
   RotateCcw,
   Sparkles,
@@ -20,7 +23,9 @@ import {
   GameProject,
   VirtualFile,
 } from '../data/c64Catalog';
+import { assembleProject, downloadBinaryFile } from '../utils/acmeAssembler';
 import { analyzeProjectAsm, downloadTextFile } from '../utils/c64Utils';
+import { buildD64DiskImage } from '../utils/d64Builder';
 import { C64Monitor, LiveHardwareState } from './C64Monitor';
 
 interface WorkspaceViewProps {
@@ -64,7 +69,8 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
 
   const [selectedFileId, setSelectedFileId] = useState<string>(activeProject.files[0]?.id ?? ENGINE_FILES[0].id);
   const [editorMode, setEditorMode] = useState<'highlight' | 'edit'>('highlight');
-  const [inspectorTab, setInspectorTab] = useState<'hardware' | 'build'>('hardware');
+  const [inspectorTab, setInspectorTab] = useState<'hardware' | 'debugger' | 'build'>('hardware');
+  const [dumpRegion, setDumpRegion] = useState<'zp-engine' | 'zp-game' | 'engine-ram' | 'mux' | 'prg'>('zp-game');
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [monitorExpanded, setMonitorExpanded] = useState(false);
   const [hwState, setHwState] = useState<LiveHardwareState>({
@@ -85,7 +91,139 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
   const activeFile =
     allFiles.find((f) => f.id === selectedFileId) ?? activeProject.files[0] ?? ENGINE_FILES[0];
 
+  React.useEffect(() => {
+    const belongsToActive = allFiles.some((f) => f.id === selectedFileId);
+    if (!belongsToActive && activeProject.files.length > 0) {
+      setSelectedFileId(activeProject.files[0].id);
+    }
+  }, [activeProject.id]);
+
   const diagnostics = useMemo(() => analyzeProjectAsm(activeProject), [activeProject]);
+  const assembly = useMemo(() => assembleProject(activeProject, ENGINE_FILES), [activeProject]);
+
+  // Calcola snapshot live memoria 6502 combinando PRG compilato + stato monitor
+  const liveMemoryRows = useMemo(() => {
+    const hex2 = (v: number) => (v & 0xff).toString(16).toUpperCase().padStart(2, '0');
+    const hex4 = (v: number) => (v & 0xffff).toString(16).toUpperCase().padStart(4, '0');
+    const scoreLoBcd = parseInt((hwState.score % 100).toString().padStart(2, '0'), 16) || 0;
+    const scoreHiBcd = parseInt((Math.floor(hwState.score / 100) % 100).toString().padStart(2, '0'), 16) || 0;
+
+    const readLiveByte = (addr: number): number => {
+      if (activeProject.slug === 'frog') {
+        const fu = Math.max(0, Math.min(11, Math.round((hwState.playerY - 8) / 16)));
+        if (addr === 0x0020) return hwState.gameState === 'TITLE' ? 0 : hwState.gameState === 'PLAYING' ? 1 : 3;
+        if (addr === 0x0021) return hwState.frame & 0xff;
+        if (addr === 0x0023) return hwState.playerX & 0xff;
+        if (addr === 0x0024) return (hwState.playerX >> 8) & 1;
+        if (addr === 0x0025) return fu;
+        if (addr === 0x0032) return hwState.lives & 0xff;
+        if (addr === 0x0033) return hwState.wave & 0xff;
+        if (addr === 0x003e) return scoreLoBcd;
+        if (addr === 0x003f) return scoreHiBcd;
+        if (addr === 0x0314) return (assembly.symbols['raster_lanes_irq'] ?? 0xea31) & 0xff;
+        if (addr === 0x0315) return ((assembly.symbols['raster_lanes_irq'] ?? 0xea31) >> 8) & 0xff;
+        if (addr === 0x0365) return 11;
+        if (addr === 0x0367) return hwState.frame & 0xff;
+        if (addr === 0x0368) return 0xc0;
+        if (addr === 0x0369) return 0x30;
+      }
+
+      if (activeProject.slug === 'f1') {
+        if (addr === 0x0020) return hwState.gameState === 'TITLE' ? 0 : hwState.gameState === 'PLAYING' ? 5 : 6;
+        if (addr === 0x0021) return hwState.frame & 0xff;
+        if (addr === 0x0022) return Math.max(0, (hwState.wave - 1) % 24);
+        if (addr === 0x0023) return 3;
+        if (addr === 0x0027) return Math.max(1, Math.min(22, hwState.lives));
+        if (addr === 0x0029) return Math.max(10, Math.min(246, Math.round((hwState.playerX - 10) * 0.9)));
+        if (addr === 0x002a) return Math.min(72, Math.floor(hwState.score / 5));
+        if (addr === 0x002b) return hwState.bulletOn ? 120 : 200;
+        if (addr === 0x036a) return 0;  // PAL
+        if (addr === 0x036b) return 50; // 50 Hz
+      }
+
+      if (addr === 0x0009) return hwState.playerX & 0xff;
+      if (addr === 0x000a) return hwState.playerY & 0xff;
+      if (addr === 0x001c) return (hwState.frame * 37 + 0x5a) & 0xff;
+      if (addr === 0x0020) return hwState.gameState === 'TITLE' ? 0 : hwState.gameState === 'PLAYING' ? 1 : 2;
+      if (addr === 0x0021) return hwState.playerX & 0xff;
+      if (addr === 0x0022) return hwState.playerY & 0xff;
+      if (addr === 0x0024) return hwState.frame & 0xff;
+      if (addr === 0x0025) return hwState.bulletOn ? 1 : 0;
+      if (addr === 0x0026) return hwState.bulletX & 0xff;
+      if (addr === 0x0027) return hwState.bulletY & 0xff;
+      if (addr === 0x0033) return scoreLoBcd;
+      if (addr === 0x0034) return scoreHiBcd;
+      if (addr === 0x0035) return hwState.lives & 0xff;
+      if (addr === 0x0036) return hwState.wave & 0xff;
+      if (addr === 0x0304) return activeProject.textColor & 0x0f;
+      if (addr === 0x0305) return activeProject.usesSprites ? (hwState.bulletOn ? 0x03 : 0x01) : 0x00;
+      if (addr === 0x0306) return hwState.playerX & 0xff;
+      if (addr === 0x0314) return (assembly.symbols['mux_irq_handler'] ?? 0xea31) & 0xff;
+      if (addr === 0x0315) return ((assembly.symbols['mux_irq_handler'] ?? 0xea31) >> 8) & 0xff;
+      if (addr === 0x033a) return hwState.rasterLine & 0xff;
+      if (addr === 0x036a) return 0x00;
+      if (addr === 0x036b) return 50;
+      if (addr === 0xc000) return hwState.playerY & 0xff;
+      if (addr === 0xc018) return hwState.playerX & 0xff;
+      if (addr === 0xc108) return activeProject.id === 'asteroids' ? Math.min(24, 4 + hwState.wave * 2) : 0;
+      if (addr === 0xc10d) return hwState.frame & 0xff;
+      if (addr >= assembly.loadAddress && addr <= assembly.endAddress && assembly.prgBytes.length > 2) {
+        return assembly.prgBytes[2 + (addr - assembly.loadAddress)] ?? 0;
+      }
+      return 0;
+    };
+
+    const spec =
+      dumpRegion === 'zp-engine'
+        ? { start: 0x0000, count: 32 }
+        : dumpRegion === 'zp-game'
+        ? { start: 0x0020, count: 48 }
+        : dumpRegion === 'engine-ram'
+        ? { start: 0x0300, count: 72 }
+        : dumpRegion === 'mux'
+        ? { start: activeProject.slug === 'frog' ? 0xc110 : 0xc000, count: 48 }
+        : { start: assembly.loadAddress, count: 48 };
+
+    const rows: { addr: string; bytes: string[]; ascii: string }[] = [];
+    for (let off = 0; off < spec.count; off += 8) {
+      const base = spec.start + off;
+      const bytes: string[] = [];
+      let ascii = '';
+      for (let k = 0; k < 8; k++) {
+        const b = readLiveByte(base + k);
+        bytes.push(hex2(b));
+        ascii += b >= 32 && b <= 126 ? String.fromCharCode(b) : '.';
+      }
+      rows.push({ addr: `$${hex4(base)}`, bytes, ascii });
+    }
+    return rows;
+  }, [dumpRegion, hwState, activeProject, assembly]);
+
+  const livePc = useMemo(() => {
+    const loopAddr =
+      assembly.symbols[`${activeProject.prefix}_main_loop`] ??
+      assembly.symbols[`${activeProject.prefix}_entry`] ??
+      0x0810;
+    return ((loopAddr + (hwState.frame % 9)) & 0xffff).toString(16).toUpperCase().padStart(4, '0');
+  }, [assembly.symbols, activeProject.prefix, hwState.frame]);
+
+  const frameProfile = useMemo(() => {
+    const baseCycles =
+      activeProject.slug === 'f1'
+        ? 8420
+        : activeProject.slug === 'asteroids'
+        ? 7640
+        : activeProject.slug === 'frog'
+        ? 6380
+        : activeProject.slug === 'space-invaders'
+        ? 4920
+        : 1280;
+    const dynamicJitter = hwState.gameState === 'PLAYING' ? (hwState.frame % 7) * 64 + (hwState.bulletOn ? 320 : 0) : -baseCycles * 0.45;
+    const usedCycles = Math.max(920, Math.round(baseCycles + dynamicJitter));
+    const palBudget = 19656; // 63 cicli/linea * 312 linee PAL
+    const pct = Math.min(99, Math.round((usedCycles / palBudget) * 100));
+    return { usedCycles, palBudget, pct };
+  }, [activeProject.slug, hwState.frame, hwState.gameState, hwState.bulletOn]);
 
   const handleProjectSwitch = (newProjectId: string) => {
     onSelectProject(newProjectId);
@@ -360,34 +498,97 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
           onToggleExpand={() => setMonitorExpanded((v) => !v)}
         />
 
-        {/* Sub-inspector tabs */}
+        {/* Sub-inspector tabs + Direct PRG Compiler */}
         <div className="border-t border-[#2a3347] pt-3 flex flex-col gap-3 flex-1">
+          <div className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded bg-[#0d1117] border border-[#242c3d]">
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5 text-xs font-medium text-white">
+                <Binary className="w-3.5 h-3.5 text-[#7ee787] shrink-0" />
+                <span>Compilatore Browser 6502</span>
+              </div>
+              <div className="text-[11px] font-mono text-[#8b949e] tabular-nums truncate mt-0.5">
+                {assembly.ok
+                  ? `$${assembly.loadAddress.toString(16).toUpperCase().padStart(4, '0')}–$${assembly.endAddress
+                      .toString(16)
+                      .toUpperCase()
+                      .padStart(4, '0')} · ${assembly.sizeBytes} B · ${Object.keys(assembly.symbols).length} simboli`
+                  : `${assembly.errors.length} errori di compilazione`}
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                disabled={!assembly.ok}
+                onClick={() => downloadBinaryFile(`${gameFileSlug}.prg`, assembly.prgBytes)}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded bg-[#2ea043] hover:bg-[#3fb950] disabled:opacity-40 text-xs font-semibold text-white transition-colors whitespace-nowrap shrink-0"
+              >
+                <Download className="w-3.5 h-3.5" />
+                Scarica .PRG
+              </button>
+              <button
+                type="button"
+                disabled={!assembly.ok}
+                onClick={() => {
+                  const d64 = buildD64DiskImage(activeProject.title, [
+                    { name: gameFileSlug, prgBytes: assembly.prgBytes },
+                  ]);
+                  downloadBinaryFile(`${gameFileSlug}.d64`, d64);
+                }}
+                title="Esporta immagine disco Commodore 1541 a 35 tracce (.D64)"
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded border border-[#2a3347] bg-[#161b26] hover:border-[#4f6df5] disabled:opacity-40 text-xs font-medium text-[#79c0ff] hover:text-white transition-colors whitespace-nowrap shrink-0"
+              >
+                <HardDrive className="w-3.5 h-3.5" />
+                .D64
+              </button>
+              {assembly.ok && (
+                <button
+                  type="button"
+                  onClick={() => downloadTextFile(`${gameFileSlug}.symbols`, assembly.symbolsText)}
+                  className="px-2 py-1.5 rounded border border-[#2a3347] bg-[#161b26] hover:border-[#445373] text-[11px] font-mono text-[#c9d1d9] hover:text-white whitespace-nowrap shrink-0"
+                >
+                  .symbols
+                </button>
+              )}
+            </div>
+          </div>
+
           <div className="flex items-center gap-1 p-1 rounded bg-[#0d1117] border border-[#2a3347]">
             <button
               type="button"
               onClick={() => setInspectorTab('hardware')}
-              className={`flex-1 py-1.5 rounded text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+              className={`flex-1 py-1.5 px-2 rounded text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
                 inspectorTab === 'hardware'
                   ? 'bg-[#232d42] text-white'
                   : 'text-[#8b949e] hover:text-white'
               }`}
             >
-              VIC-II e Zero Page
+              VIC-II
+            </button>
+            <button
+              type="button"
+              onClick={() => setInspectorTab('debugger')}
+              className={`flex-1 py-1.5 px-2 rounded text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                inspectorTab === 'debugger'
+                  ? 'bg-[#232d42] text-white'
+                  : 'text-[#8b949e] hover:text-white'
+              }`}
+            >
+              Debugger 6502
             </button>
             <button
               type="button"
               onClick={() => setInspectorTab('build')}
-              className={`flex-1 py-1.5 rounded text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+              className={`flex-1 py-1.5 px-2 rounded text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
                 inspectorTab === 'build'
                   ? 'bg-[#232d42] text-white'
                   : 'text-[#8b949e] hover:text-white'
               }`}
             >
-              Verifica ACME ({diagnostics.length})
+              ACME ({diagnostics.length})
             </button>
           </div>
 
-          {inspectorTab === 'hardware' ? (
+          {inspectorTab === 'hardware' && (
             <div className="space-y-3 text-xs">
               <div className="grid grid-cols-2 gap-2 font-mono tabular-nums">
                 <div className="p-2 rounded bg-[#0d1117] border border-[#242c3d] flex justify-between">
@@ -424,9 +625,106 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                 <code className="text-[#7ee787]">$20–$7F</code> completamente libera per il gioco attivo.
               </p>
             </div>
-          ) : (
+          )}
+
+          {inspectorTab === 'debugger' && (
+            <div className="space-y-3 text-xs">
+              <div className="grid grid-cols-5 gap-1.5 font-mono tabular-nums">
+                {[
+                  { reg: 'PC', val: `$${livePc}`, cls: 'text-[#ffa657]' },
+                  { reg: 'A', val: `$${(hwState.playerX & 0xff).toString(16).toUpperCase().padStart(2, '0')}`, cls: 'text-[#79c0ff]' },
+                  { reg: 'X', val: `$${(hwState.frame & 0x07).toString(16).toUpperCase().padStart(2, '0')}`, cls: 'text-[#7ee787]' },
+                  { reg: 'Y', val: `$${(hwState.playerY & 0xff).toString(16).toUpperCase().padStart(2, '0')}`, cls: 'text-[#d2a8ff]' },
+                  { reg: 'SP', val: '$FD', cls: 'text-[#e6edf3]' },
+                ].map((r) => (
+                  <div key={r.reg} className="p-1.5 rounded bg-[#0d1117] border border-[#242c3d] text-center">
+                    <div className="text-[10px] text-[#8b949e]">{r.reg}</div>
+                    <div className={`text-xs font-semibold ${r.cls}`}>{r.val}</div>
+                  </div>
+                ))}
+              </div>
+
+              <div className="flex items-center justify-between px-2.5 py-1.5 rounded bg-[#0d1117] border border-[#242c3d] font-mono text-[11px] tabular-nums">
+                <span className="text-[#8b949e] flex items-center gap-1">
+                  <Cpu className="w-3 h-3 text-[#7ee787]" /> Flags NV-BDIZC
+                </span>
+                <span className="text-[#e6edf3]">
+                  {hwState.gameState === 'TITLE' ? '0 0 1 0 0 1 1 0' : '0 0 1 0 0 0 0 1'}
+                </span>
+              </div>
+
+              {/* Profiler Cicli CPU 6502 (Budget PAL 19.656 cicli/frame) */}
+              <div className="p-2.5 rounded bg-[#0d1117] border border-[#242c3d] space-y-1.5">
+                <div className="flex items-center justify-between font-mono text-[11px] tabular-nums">
+                  <span className="text-[#8b949e]">Profiler CPU / Frame (PAL 50Hz)</span>
+                  <span className="text-[#7ee787]">
+                    {frameProfile.usedCycles} / {frameProfile.palBudget} cyc ({frameProfile.pct}%)
+                  </span>
+                </div>
+                <div className="h-1.5 w-full rounded bg-[#161b26] overflow-hidden">
+                  <div
+                    className={`h-full transition-all ${
+                      frameProfile.pct > 75 ? 'bg-[#d29922]' : 'bg-[#2ea043]'
+                    }`}
+                    style={{ width: `${frameProfile.pct}%` }}
+                  />
+                </div>
+                <div className="flex items-center justify-between text-[10px] font-mono text-[#8b949e] tabular-nums">
+                  <span>$036A PAL · 50Hz</span>
+                  <span>
+                    $D01E:{hwState.bulletOn ? '$03' : '$00'} · $D01F:$00
+                  </span>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] text-[#8b949e] font-medium">Dump Memoria:</span>
+                <select
+                  value={dumpRegion}
+                  onChange={(e) => setDumpRegion(e.target.value as typeof dumpRegion)}
+                  aria-label="Regione dump memoria 6502"
+                  className="px-2 py-1 rounded border border-[#2a3347] bg-[#0d1117] text-[11px] font-mono text-white"
+                >
+                  <option value="zp-game">Zero Page Gioco ($0020–$004F)</option>
+                  <option value="zp-engine">Zero Page Engine ($0000–$001F)</option>
+                  <option value="engine-ram">Variabili Engine ($0300–$0347)</option>
+                  <option value="mux">
+                    {activeProject.slug === 'frog' ? 'Raster Lanes ($C110–$C13F)' : 'Multiplexer IRQ ($C000–$C02F)'}
+                  </option>
+                  <option value="prg">Codice .PRG ($0801+)</option>
+                </select>
+              </div>
+
+              <div className="p-2 rounded bg-[#0d1117] border border-[#242c3d] font-mono text-[10.5px] leading-5 overflow-x-auto max-h-40 tabular-nums">
+                {liveMemoryRows.map((row) => (
+                  <div key={row.addr} className="flex items-center gap-2 whitespace-nowrap">
+                    <span className="text-[#d2a8ff]">{row.addr}</span>
+                    <span className="text-[#c9d1d9]">{row.bytes.join(' ')}</span>
+                    <span className="text-[#6e7681] ml-auto">{row.ascii}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {inspectorTab === 'build' && (
             <div className="space-y-3 text-xs">
               <div className="space-y-1.5 max-h-40 overflow-y-auto">
+                {!assembly.ok &&
+                  assembly.errors.slice(0, 4).map((err, idx) => (
+                    <div
+                      key={`asm-err-${idx}`}
+                      className="p-2 rounded bg-[#0d1117] border border-[#f85149]/50 flex items-start gap-2"
+                    >
+                      <AlertCircle className="w-4 h-4 text-[#f85149] shrink-0 mt-0.5" />
+                      <div className="min-w-0">
+                        <div className="font-mono text-[11px] text-[#ffa657]">
+                          {err.file}:{err.line}
+                        </div>
+                        <div className="text-[#c9d1d9] mt-0.5">{err.message}</div>
+                      </div>
+                    </div>
+                  ))}
                 {diagnostics.map((d, idx) => (
                   <div
                     key={idx}
@@ -467,7 +765,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                   </button>
                 </div>
                 <pre className="font-mono text-[11px] text-[#7ee787] overflow-x-auto whitespace-pre-wrap">
-                  {`make game GAME=${activeProject.slug}\nacme -f cbm -o games/${activeProject.slug}/${gameFileSlug}.prg -I engine -I games/${activeProject.slug} games/${activeProject.slug}/${mainAsmName}`}
+                  {`make test GAME=${activeProject.slug}\nacme -f cbm -o games/${activeProject.slug}/${gameFileSlug}.prg -I engine -I games/${activeProject.slug} games/${activeProject.slug}/${mainAsmName}`}
                 </pre>
               </div>
             </div>

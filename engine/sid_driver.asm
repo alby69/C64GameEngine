@@ -26,10 +26,14 @@
 !src "c64hw.inc"
 
 ; Effetti sonori predefiniti (generici, non legati a nessun gioco)
-SID_SFX_LASER     = 0       ; Raggio laser: sweep discendente
-SID_SFX_EXPLOSION = 1       ; Esplosione: rumore bianco
-SID_SFX_UFO       = 2       ; Sirena: onda quadra
-SID_SFX_BLIP      = 3       ; Beep breve
+SID_SFX_LASER      = 0       ; Raggio laser: sweep discendente
+SID_SFX_EXPLOSION  = 1       ; Esplosione: rumore bianco
+SID_SFX_UFO        = 2       ; Sirena: onda quadra
+SID_SFX_BLIP       = 3       ; Beep breve
+SID_SFX_THRUST     = 4       ; Propulsione motore: rumore breve su voce 1
+SID_SFX_HYPERSPACE = 5       ; Salto iperspaziale: sweep ascendente su voce 0
+SID_SFX_BEAT_LO    = 6       ; Impulso grave triangolare su voce 2
+SID_SFX_BEAT_HI    = 7       ; Impulso acuto triangolare su voce 2
 
 ; Offset del primo registro di ogni voce (voce * 7)
 sid_voice_offset:
@@ -174,7 +178,7 @@ sid_stop_voice:
 ; Gli effetti sono "generici" e riutilizzabili da qualunque gioco.
 ; -----------------------------------------------------------------------------
 sid_play_sfx:
-    cmp #SID_SFX_BLIP + 1
+    cmp #SID_SFX_BEAT_HI + 1
     bcc .sid_sfx_valid
     rts
 .sid_sfx_valid:
@@ -184,15 +188,29 @@ sid_play_sfx:
     sta SID_TIMER
 
     cmp #SID_SFX_LASER
-    beq .sid_sfx_laser
+    bne .sid_n_laser
+    jmp .sid_sfx_laser
+.sid_n_laser:
     cmp #SID_SFX_EXPLOSION
-    beq .sid_sfx_explosion
+    bne .sid_n_expl
+    jmp .sid_sfx_explosion
+.sid_n_expl:
     cmp #SID_SFX_UFO
-    beq .sid_sfx_ufo
+    bne .sid_n_ufo
+    jmp .sid_sfx_ufo
+.sid_n_ufo:
+    cmp #SID_SFX_THRUST
+    beq .sid_sfx_thrust
+    cmp #SID_SFX_HYPERSPACE
+    beq .sid_sfx_hyper
+    cmp #SID_SFX_BEAT_LO
+    beq .sid_sfx_beat_lo
+    cmp #SID_SFX_BEAT_HI
+    beq .sid_sfx_beat_hi
 
     ; --- SID_SFX_BLIP: beep breve sulla voce 1 ---
     lda #$01                ; voce 1
-    ldx #$40                ; onda quadra
+    ldx #SID_WAVE_PULSE     ; onda quadra
     jsr sid_set_wave
     lda #$01
     ldx #$00                ; AD: attacco 0, decay 0
@@ -201,6 +219,62 @@ sid_play_sfx:
     lda #$01                ; voce 1
     ldx #$00                ; frequenza bassa
     ldy #$08                ; frequenza alta
+    jsr sid_play_note
+    jmp .sid_sfx_done
+
+.sid_sfx_thrust:
+    lda #$01
+    ldx #SID_WAVE_NOISE
+    jsr sid_set_wave
+    lda #$01
+    ldx #$04
+    ldy #$03
+    jsr sid_set_adsr
+    lda #$01
+    ldx #$40
+    ldy #$06
+    jsr sid_play_note
+    jmp .sid_sfx_done
+
+.sid_sfx_hyper:
+    lda #$00
+    ldx #SID_WAVE_TRI
+    jsr sid_set_wave
+    lda #$00
+    ldx #$06
+    ldy #$04
+    jsr sid_set_adsr
+    lda #$00
+    ldx #$00
+    ldy #$12
+    jsr sid_play_note
+    jmp .sid_sfx_done
+
+.sid_sfx_beat_lo:
+    lda #$02
+    ldx #SID_WAVE_TRI
+    jsr sid_set_wave
+    lda #$02
+    ldx #$05
+    ldy #$02
+    jsr sid_set_adsr
+    lda #$02
+    ldx #$80
+    ldy #$04
+    jsr sid_play_note
+    jmp .sid_sfx_done
+
+.sid_sfx_beat_hi:
+    lda #$02
+    ldx #SID_WAVE_TRI
+    jsr sid_set_wave
+    lda #$02
+    ldx #$05
+    ldy #$02
+    jsr sid_set_adsr
+    lda #$02
+    ldx #$00
+    ldy #$06
     jsr sid_play_note
     jmp .sid_sfx_done
 

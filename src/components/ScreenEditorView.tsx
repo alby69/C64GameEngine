@@ -13,6 +13,8 @@ import {
 } from 'lucide-react';
 import { C64_PALETTE, GameProject } from '../data/c64Catalog';
 import { CharTile, drawCharTileToCanvas } from '../utils/charsetData';
+import { FROG_GLYPH_BYTES, buildFrogTitleGrid, drawMulticolorCharCell } from '../utils/frogPresets';
+import { buildF1TitleGrid } from '../utils/f1Presets';
 import { downloadTextFile } from '../utils/c64Utils';
 
 interface ScreenEditorViewProps {
@@ -252,8 +254,38 @@ export const ScreenEditorView: React.FC<ScreenEditorViewProps> = ({
       for (let c = 0; c < COLS; c++) {
         const cell = screen[r][c];
         const tile = charMap.get(cell.charId);
-        const fgHex = C64_PALETTE[cell.color]?.hex ?? '#FFFFFF';
-        drawCharTileToCanvas(ctx, tile, c * 16, r * 16, fgHex, 2);
+        const frogBytes = FROG_GLYPH_BYTES[cell.charId];
+        if ((cell.color & 8) !== 0 && (frogBytes || tile)) {
+          const bytes =
+            frogBytes ??
+            tile!.pixels.map((row) => row.reduce((acc, bit, idx) => acc | (bit << (7 - idx)), 0));
+          drawMulticolorCharCell(
+            ctx,
+            bytes,
+            c * 16,
+            r * 16,
+            cell.color,
+            bgHex,
+            C64_PALETTE[6].hex,
+            C64_PALETTE[9].hex,
+            2
+          );
+        } else if (frogBytes && !tile) {
+          drawMulticolorCharCell(
+            ctx,
+            frogBytes,
+            c * 16,
+            r * 16,
+            cell.color & 7,
+            bgHex,
+            C64_PALETTE[6].hex,
+            C64_PALETTE[9].hex,
+            2
+          );
+        } else {
+          const fgHex = C64_PALETTE[cell.color & 15]?.hex ?? '#FFFFFF';
+          drawCharTileToCanvas(ctx, tile, c * 16, r * 16, fgHex, 2);
+        }
       }
     }
 
@@ -309,6 +341,7 @@ export const ScreenEditorView: React.FC<ScreenEditorViewProps> = ({
 ; ${activeProject.title.toUpperCase()} - ${p}_screen.asm
 ; =============================================================================
 ; Schermata 40x25 generata da Screen Editor (Screen RAM $0400 + Color RAM $D800)
+; Richiede: ENGINE_USE_TILEMAP = 1 prima di !src "engine.asm"
 ; =============================================================================
 
 ${p}_draw_screen:
@@ -316,26 +349,15 @@ ${p}_draw_screen:
     jsr vic_set_border
     lda #${bgConst}
     jsr vic_set_bg
-    ldx #$00
-.${p}_scr_copy:
-    lda ${p}_screen_chars,x
-    sta SCREEN_RAM,x
-    lda ${p}_screen_chars + $100,x
-    sta SCREEN_RAM + $100,x
-    lda ${p}_screen_chars + $200,x
-    sta SCREEN_RAM + $200,x
-    lda ${p}_screen_chars + $2E8,x
-    sta SCREEN_RAM + $2E8,x
-    lda ${p}_screen_colors,x
-    sta COLOR_RAM,x
-    lda ${p}_screen_colors + $100,x
-    sta COLOR_RAM + $100,x
-    lda ${p}_screen_colors + $200,x
-    sta COLOR_RAM + $200,x
-    lda ${p}_screen_colors + $2E8,x
-    sta COLOR_RAM + $2E8,x
-    inx
-    bne .${p}_scr_copy
+    lda #<${p}_screen_chars
+    sta ZP_SRC
+    lda #>${p}_screen_chars
+    sta ZP_SRC + 1
+    lda #<${p}_screen_colors
+    sta ZP_DST
+    lda #>${p}_screen_colors
+    sta ZP_DST + 1
+    jsr tilemap_draw_screen
     rts
 
 ${p}_screen_chars:
@@ -367,8 +389,30 @@ ${colorRows.join('\n')}
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
+            onClick={() => {
+              setScreen(buildF1TitleGrid());
+              setBorderColor(0);
+              setBgColor(0);
+            }}
+            className="px-3 py-2 rounded-lg border border-[#2a3347] bg-[#161b26] text-xs font-medium text-[#ffa657] hover:border-[#4f6df5] whitespace-nowrap shrink-0"
+          >
+            Titolo F1 2026
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setScreen(buildFrogTitleGrid());
+              setBorderColor(0);
+              setBgColor(0);
+            }}
+            className="px-3 py-2 rounded-lg border border-[#2a3347] bg-[#161b26] text-xs font-medium text-[#7ee787] hover:border-[#4f6df5] whitespace-nowrap shrink-0"
+          >
+            Titolo Frog
+          </button>
+          <button
+            type="button"
             onClick={() => setScreen(createTitlePreset(charset))}
-            className="px-3 py-2 rounded-lg border border-[#2a3347] bg-[#161b26] text-xs font-medium text-[#c9d1d9] hover:text-white"
+            className="px-3 py-2 rounded-lg border border-[#2a3347] bg-[#161b26] text-xs font-medium text-[#c9d1d9] hover:text-white whitespace-nowrap shrink-0"
           >
             Carica Schermata Titolo
           </button>

@@ -11,6 +11,8 @@ import {
 } from 'lucide-react';
 import { C64_PALETTE, GameProject } from '../data/c64Catalog';
 import { CharTile, drawCharTileToCanvas } from '../utils/charsetData';
+import { FROG_GLYPH_BYTES, FROG_LANEDEF, drawMulticolorCharCell } from '../utils/frogPresets';
+import { buildF1TrackMap } from '../utils/f1Presets';
 import { downloadTextFile } from '../utils/c64Utils';
 import { playSidPresetSfx } from '../utils/sidAudio';
 
@@ -28,10 +30,11 @@ interface TileBrush {
   color: number;
   name: string;
   behavior: TileBehavior;
+  multicolor?: boolean;
 }
 
 const TILE_PALETTE: TileBrush[] = [
-  { tileIdx: 0, charId: 0x20, color: 1, name: 'Vuoto', behavior: 'empty' },
+  { tileIdx: 0, charId: 0x20, color: 1, name: 'Vuoto / Asfalto', behavior: 'empty' },
   { tileIdx: 1, charId: 0x60, color: 8, name: 'Muro Mattoni', behavior: 'solid' },
   { tileIdx: 2, charId: 0x61, color: 15, name: 'Blocco Solido', behavior: 'solid' },
   { tileIdx: 3, charId: 0x62, color: 3, name: 'Piattaforma', behavior: 'platform' },
@@ -41,7 +44,40 @@ const TILE_PALETTE: TileBrush[] = [
   { tileIdx: 7, charId: 0x66, color: 13, name: 'Spawn Giocatore', behavior: 'spawn' },
   { tileIdx: 8, charId: 0x6e, color: 14, name: 'Acqua', behavior: 'hazard' },
   { tileIdx: 9, charId: 0x6f, color: 5, name: 'Cespuglio', behavior: 'empty' },
+  { tileIdx: 10, charId: 64, color: 15, name: 'Fiume (Frog)', behavior: 'hazard', multicolor: true },
+  { tileIdx: 11, charId: 65, color: 15, name: 'Tronco Sx (Frog)', behavior: 'platform', multicolor: true },
+  { tileIdx: 12, charId: 66, color: 15, name: 'Tronco C (Frog)', behavior: 'platform', multicolor: true },
+  { tileIdx: 13, charId: 67, color: 15, name: 'Tronco Dx (Frog)', behavior: 'platform', multicolor: true },
+  { tileIdx: 14, charId: 68, color: 13, name: 'Tartaruga Sx', behavior: 'platform', multicolor: true },
+  { tileIdx: 15, charId: 69, color: 13, name: 'Tartaruga Dx', behavior: 'platform', multicolor: true },
+  { tileIdx: 16, charId: 72, color: 11, name: 'Auto A Sx', behavior: 'hazard', multicolor: true },
+  { tileIdx: 17, charId: 73, color: 11, name: 'Auto A Dx', behavior: 'hazard', multicolor: true },
+  { tileIdx: 18, charId: 74, color: 10, name: 'Bolide Sx', behavior: 'hazard', multicolor: true },
+  { tileIdx: 19, charId: 75, color: 10, name: 'Bolide Dx', behavior: 'hazard', multicolor: true },
+  { tileIdx: 20, charId: 76, color: 15, name: 'Camion Rimorchio', behavior: 'hazard', multicolor: true },
+  { tileIdx: 21, charId: 77, color: 9, name: 'Camion Cabina', behavior: 'hazard', multicolor: true },
+  { tileIdx: 22, charId: 0x61, color: 5, name: 'Erba Circuito F1', behavior: 'hazard' },
+  { tileIdx: 23, charId: 0x61, color: 11, name: 'Asfalto F1', behavior: 'empty' },
+  { tileIdx: 24, charId: 0x61, color: 2, name: 'Cordolo Rosso F1', behavior: 'platform' },
+  { tileIdx: 25, charId: 0x61, color: 1, name: 'Traguardo F1', behavior: 'pickup' },
+  { tileIdx: 26, charId: 0x60, color: 12, name: 'Tribuna / Box F1', behavior: 'solid' },
 ];
+
+const FROG_CHAR_TO_TILE: Record<number, number> = {
+  32: 0,
+  64: 10,
+  65: 11,
+  66: 12,
+  67: 13,
+  68: 14,
+  69: 15,
+  72: 16,
+  73: 17,
+  74: 18,
+  75: 19,
+  76: 20,
+  77: 21,
+};
 
 interface LevelData {
   id: string;
@@ -168,6 +204,57 @@ export const LevelMapEditorView: React.FC<LevelMapEditorViewProps> = ({
     if (activeLevelId === id) setActiveLevelId(remaining[0].id);
   };
 
+  const loadFrogLanesPreset = () => {
+    const frogCells = FROG_LANEDEF.map((row) =>
+      row.map((code) => FROG_CHAR_TO_TILE[code] ?? 0)
+    );
+    const existing = levels.find((l) => l.id === 'lvl-frog');
+    if (existing) {
+      setLevels((prev) =>
+        prev.map((l) => (l.id === 'lvl-frog' ? { ...l, cols: 40, rows: 9, cells: frogCells } : l))
+      );
+    } else {
+      setLevels((prev) => [
+        ...prev,
+        { id: 'lvl-frog', name: 'Corsie Frog', cols: 40, rows: 9, cells: frogCells },
+      ]);
+    }
+    setPlayMode(false);
+    setActiveLevelId('lvl-frog');
+    setSelectedBrush(11);
+  };
+
+  const loadF1MonzaPreset = () => {
+    const f1Map = buildF1TrackMap();
+    const mappedCells = f1Map.cells.map((row) =>
+      row.map((v) => (v === 0 ? 22 : v === 1 ? 23 : v === 2 ? 24 : v === 3 ? 25 : 26))
+    );
+    const existing = levels.find((l) => l.id === 'lvl-f1-monza');
+    if (existing) {
+      setLevels((prev) =>
+        prev.map((l) =>
+          l.id === 'lvl-f1-monza'
+            ? { ...l, cols: f1Map.width, rows: f1Map.height, cells: mappedCells }
+            : l
+        )
+      );
+    } else {
+      setLevels((prev) => [
+        ...prev,
+        {
+          id: 'lvl-f1-monza',
+          name: 'Circuito F1 Monza',
+          cols: f1Map.width,
+          rows: f1Map.height,
+          cells: mappedCells,
+        },
+      ]);
+    }
+    setPlayMode(false);
+    setActiveLevelId('lvl-f1-monza');
+    setSelectedBrush(23);
+  };
+
   const startPlayTest = () => {
     let spawnR = 1;
     let spawnC = 1;
@@ -252,9 +339,24 @@ export const LevelMapEditorView: React.FC<LevelMapEditorViewProps> = ({
           }
           if (playMode && tileIdx === 7) continue; // Hide spawn marker during test
           const brush = TILE_PALETTE[tileIdx] ?? TILE_PALETTE[0];
-          const tile = charMap.get(brush.charId);
-          const hex = C64_PALETTE[brush.color]?.hex ?? '#FFFFFF';
-          drawCharTileToCanvas(ctx, tile, c * step, r * step, hex, scale);
+          const frogBytes = FROG_GLYPH_BYTES[brush.charId];
+          if (brush.multicolor && frogBytes) {
+            drawMulticolorCharCell(
+              ctx,
+              frogBytes,
+              c * step,
+              r * step,
+              brush.color,
+              '#000000',
+              C64_PALETTE[6].hex,
+              C64_PALETTE[9].hex,
+              scale
+            );
+          } else {
+            const tile = charMap.get(brush.charId);
+            const hex = C64_PALETTE[brush.color]?.hex ?? '#FFFFFF';
+            drawCharTileToCanvas(ctx, tile, c * step, r * step, hex, scale);
+          }
         }
       }
 
@@ -335,8 +437,31 @@ ${p}_level_${n}_rle:
 ; ${activeProject.title.toUpperCase()} - ${p}_levels.asm
 ; =============================================================================
 ; Mappe dei livelli e proprieta' di collisione (generato da Level Map Editor).
+; Richiede: ENGINE_USE_TILEMAP = 1 prima di !src "engine.asm"
 ; Flag collisione: $01=Solido, $02=Piattaforma, $04=Scala, $08=Gemma, $10=Pericolo
 ; =============================================================================
+
+${p}_load_level_1:
+    lda #${p}_level_1_cols
+    sta TILE_WIDTH
+    lda #${p}_level_1_rows
+    sta TILE_HEIGHT
+    lda #<${p}_tile_chars
+    sta ZP_SRC
+    lda #>${p}_tile_chars
+    sta ZP_SRC + 1
+    lda #<${p}_tile_colors
+    sta ZP_DST
+    lda #>${p}_tile_colors
+    sta ZP_DST + 1
+    jsr tilemap_set_lookup
+${
+  useRle
+    ? `    lda #<${p}_level_1_rle\n    sta ZP_SRC\n    lda #>${p}_level_1_rle\n    sta ZP_SRC + 1\n    lda #$00\n    sta ZP_DST\n    lda #$C2                 ; buffer RLE decompresso a $C200\n    sta ZP_DST + 1\n    jsr tilemap_unpack_rle\n    lda #$00\n    sta ZP_SRC\n    lda #$C2\n    sta ZP_SRC + 1`
+    : `    lda #<${p}_level_1_map\n    sta ZP_SRC\n    lda #>${p}_level_1_map\n    sta ZP_SRC + 1`
+}
+    jsr tilemap_render_grid
+    rts
 
 ${p}_tile_chars:
     !byte ${tileCharsLine}
@@ -384,11 +509,25 @@ ${levelBlocks.join('\n\n')}
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={loadF1MonzaPreset}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#2a3347] bg-[#161b26] text-xs font-medium text-[#ffa657] hover:border-[#4f6df5] transition-colors whitespace-nowrap shrink-0"
+          >
+            Circuito F1 Monza (32×16)
+          </button>
+          <button
+            type="button"
+            onClick={loadFrogLanesPreset}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#2a3347] bg-[#161b26] text-xs font-medium text-[#7ee787] hover:border-[#4f6df5] transition-colors whitespace-nowrap shrink-0"
+          >
+            Corsie Frog (40×9)
+          </button>
           {!playMode ? (
             <button
               type="button"
               onClick={startPlayTest}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#2ea043] hover:bg-[#3fb950] text-xs font-semibold text-white transition-colors"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#2ea043] hover:bg-[#3fb950] text-xs font-semibold text-white transition-colors whitespace-nowrap shrink-0"
             >
               <Play className="w-3.5 h-3.5" />
               Prova Livello
@@ -498,6 +637,7 @@ ${levelBlocks.join('\n\n')}
                 <option value="16x12">16×12 (192 byte)</option>
                 <option value="20x12">20×12 (240 byte)</option>
                 <option value="32x16">32×16 (512 byte)</option>
+                <option value="40x9">40×9 (Corsie Frog)</option>
                 <option value="40x25">40×25 (Schermo intero)</option>
               </select>
             </label>
@@ -515,9 +655,9 @@ ${levelBlocks.join('\n\n')}
           {/* Tile Palette */}
           <div className="border-t border-[#2a3347] pt-3 space-y-2">
             <div className="text-xs font-semibold text-[#8b949e]">
-              Tavolozza Tile & Comportamento
+              Tavolozza Tile & Comportamento ({TILE_PALETTE.length})
             </div>
-            <div className="grid grid-cols-2 gap-1.5">
+            <div className="grid grid-cols-2 gap-1.5 max-h-64 overflow-y-auto pr-1">
               {TILE_PALETTE.map((t) => {
                 const tile = charMap.get(t.charId);
                 return (
@@ -540,7 +680,7 @@ ${levelBlocks.join('\n\n')}
                               style={{
                                 width: 2,
                                 height: 2,
-                                backgroundColor: v ? C64_PALETTE[t.color]?.hex ?? '#FFF' : 'transparent',
+                                backgroundColor: v ? C64_PALETTE[t.color & 15]?.hex ?? '#FFF' : 'transparent',
                               }}
                             />
                           ))

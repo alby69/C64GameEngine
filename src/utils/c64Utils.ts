@@ -12,62 +12,136 @@ export function createEmptySpriteGrid(): number[][] {
   return Array.from({ length: 21 }, () => Array.from({ length: 24 }, () => 0));
 }
 
+function parseByteToken(token: string): number | null {
+  const t = token.trim();
+  if (!t) return null;
+  if (t.startsWith('%')) {
+    const bits = t.slice(1);
+    if (/^[01]{1,8}$/.test(bits)) return parseInt(bits, 2) & 0xff;
+    return null;
+  }
+  if (t.startsWith('$')) {
+    const hex = t.slice(1);
+    if (/^[0-9a-fA-F]{1,2}$/.test(hex)) return parseInt(hex, 16) & 0xff;
+    return null;
+  }
+  if (/^\d+$/.test(t)) {
+    const dec = parseInt(t, 10);
+    if (dec >= 0 && dec <= 255) return dec;
+  }
+  return null;
+}
+
+function bytesToSpriteRows(blockBytes: number[]): number[][] {
+  const rows: number[][] = [];
+  for (let r = 0; r < 21; r++) {
+    const row: number[] = [];
+    for (let byteIdx = 0; byteIdx < 3; byteIdx++) {
+      const b = blockBytes[r * 3 + byteIdx] ?? 0;
+      for (let bit = 7; bit >= 0; bit--) {
+        row.push((b >> bit) & 1);
+      }
+    }
+    rows.push(row);
+  }
+  return rows;
+}
+
 /**
- * Estrae i dati bitmap 24x21 reali dai file *_sprites.asm in formato ACME (!byte %..., ...)
+ * Estrae i dati bitmap 24x21 reali dai file *_sprites.asm in formato ACME
+ * (supporta !byte binari %xxxxxxxx, esadecimali $XX e decimali, 64 byte per blocco).
  */
 export function parseSpritesFromAsm(asmSource: string): ParsedSprite[] {
   const lines = asmSource.split(/\r?\n/);
   const sprites: ParsedSprite[] = [];
   let currentLabel = '';
-  let currentRows: number[][] = [];
+  let pendingCommentLabel = '';
+  let bytesBuf: number[] = [];
   let blockIndex = 0;
+  let subIndex = 0;
 
-  const flushSprite = () => {
-    if (currentLabel && currentRows.length > 0) {
-      while (currentRows.length < 21) {
-        currentRows.push(Array.from({ length: 24 }, () => 0));
-      }
-      sprites.push({
-        id: `${currentLabel}-${blockIndex}`,
-        label: currentLabel,
-        blockHex: `$${(0x80 + blockIndex).toString(16).toUpperCase()}`,
-        defaultColor: guessSpriteColor(currentLabel),
-        pixels: currentRows.slice(0, 21),
-      });
-      blockIndex++;
-    }
-    currentRows = [];
+  const flushBlock = (blockBytes: number[]) => {
+    if (blockBytes.length < 3) return;
+    const label =
+      subIndex === 0
+        ? currentLabel || pendingCommentLabel || `sprite_${blockIndex}`
+        : pendingCommentLabel || `${currentLabel || 'sprite'}_${subIndex}`;
+    sprites.push({
+      id: `${label}-${blockIndex}`,
+      label,
+      blockHex: `$${(0x80 + blockIndex).toString(16).toUpperCase()}`,
+      defaultColor: guessSpriteColor(label),
+      pixels: bytesToSpriteRows(blockBytes),
+    });
+    blockIndex++;
+    subIndex++;
+    pendingCommentLabel = '';
   };
 
   for (const rawLine of lines) {
-    const trimmed = rawLine.trim();
-    const labelMatch = trimmed.match(/^([a-zA-Z_][a-zA-Z0-9_]*):\s*$/);
-    if (labelMatch) {
-      flushSprite();
-      currentLabel = labelMatch[1];
+    const semiIdx = rawLine.indexOf(';');
+    const code = (semiIdx >= 0 ? rawLine.slice(0, semiIdx) : rawLine).trim();
+    const comment = semiIdx >= 0 ? rawLine.slice(semiIdx + 1).trim() : '';
+
+    if (!code) {
+      if (bytesBuf.length === 0 && comment) {
+        const frameMatch = comment.match(/Frame\s+\d+[^:]*:\s*([^-]+)/i);
+        if (frameMatch) {
+          const slug = frameMatch[1]
+            .trim()
+            .toLowerCase()
+            .replace(/[^a-z0-9]+/g, '_')
+            .replace(/^_|_$/g, '');
+          if (slug) pendingCommentLabel = `spr_${slug}`;
+        }
+      }
       continue;
     }
 
-    if (trimmed.startsWith('!byte')) {
-      const binMatches = [...trimmed.matchAll(/%([01]{8})/g)];
-      if (binMatches.length === 3) {
-        const row: number[] = [];
-        for (const m of binMatches) {
-          const bits = m[1];
-          for (let i = 0; i < 8; i++) {
-            row.push(bits[i] === '1' ? 1 : 0);
+    const labelMatch = code.match(/^([a-zA-Z_][a-zA-Z0-9_]*):\s*$/);
+    if (labelMatch) {
+      if (bytesBuf.length >= 3) {
+        flushBlock(bytesBuf);
+      }
+      bytesBuf = [];
+      currentLabel = labelMatch[1];
+      subIndex = 0;
+      continue;
+    }
+
+    if (/^!bytes?\b/i.test(code)) {
+      const payload = code.replace(/^!bytes?\b/i, '');
+      const parts = payload.split(',');
+      for (const part of parts) {
+        const val = parseByteToken(part);
+        if (val !== null) {
+          bytesBuf.push(val);
+          if (bytesBuf.length >= 64) {
+            flushBlock(bytesBuf.slice(0, 64));
+            bytesBuf = bytesBuf.slice(64);
           }
         }
-        currentRows.push(row);
       }
     }
   }
-  flushSprite();
+
+  if (bytesBuf.length >= 3) {
+    flushBlock(bytesBuf);
+  }
   return sprites;
 }
 
 function guessSpriteColor(label: string): number {
   const lower = label.toLowerCase();
+  if (lower.includes('splash') || lower.includes('tuffo')) return 3; // Ciano
+  if (lower.includes('squish') || lower.includes('spiaccic')) return 2; // Rosso
+  if (lower.includes('frog') || lower.startsWith('spr_')) return 13; // Verde chiaro
+  if (lower.includes('ship')) return 1; // Bianco
+  if (lower.includes('rock_sm')) return 7; // Giallo
+  if (lower.includes('rock_')) return 15; // Grigio chiaro
+  if (lower.includes('shot')) return 7; // Giallo
+  if (lower.includes('expl')) return 8; // Arancione
+  if (lower.includes('ast_spr_ufo')) return 5; // Verde
   if (lower.includes('player')) return 13; // Verde chiaro
   if (lower.includes('invader1')) return 3; // Ciano
   if (lower.includes('invader2')) return 7; // Giallo
@@ -92,6 +166,31 @@ export function spriteGridToAcmeAsm(label: string, pixels: number[][], blockOffs
     const b0 = row.slice(0, 8).join('');
     const b1 = row.slice(8, 16).join('');
     const b2 = row.slice(16, 24).join('');
+    lines.push(`    !byte %${b0}, %${b1}, %${b2}`);
+  }
+  lines.push('    !byte $00   ; padding 64° byte');
+  return lines.join('\n');
+}
+
+export function spriteGridToAcmeMulticolorAsm(
+  label: string,
+  pixels: number[][], // 21 righe x 12 colonne (valori 0..3 per bitpair)
+  blockOffset = 0
+): string {
+  const blockHex = `$${(0x80 + blockOffset).toString(16).toUpperCase()}`;
+  const addrHex = `$${(0x2000 + blockOffset * 64).toString(16).toUpperCase()}`;
+  const lines: string[] = [
+    `; Blocco ${blockHex} (${addrHex}) — 12x21 multicolore $D01C (64 byte)`,
+    `; Bitpair: 00=Trasp, 01=MCOL0 ($D025), 10=Colore Sprite ($D027), 11=MCOL1 ($D026)`,
+    `${label}:`,
+  ];
+
+  const toPair = (v: number) => (v & 0x03).toString(2).padStart(2, '0');
+  for (let y = 0; y < 21; y++) {
+    const row = pixels[y] ?? Array(12).fill(0);
+    const b0 = row.slice(0, 4).map(toPair).join('');
+    const b1 = row.slice(4, 8).map(toPair).join('');
+    const b2 = row.slice(8, 12).map(toPair).join('');
     lines.push(`    !byte %${b0}, %${b1}, %${b2}`);
   }
   lines.push('    !byte $00   ; padding 64° byte');
