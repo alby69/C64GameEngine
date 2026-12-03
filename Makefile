@@ -58,7 +58,7 @@ test: $(TARGET)
 	$(PYTHON) tools/c64test.py $(TARGET) $(SYMBOLS) --game $(GAME)
 
 test-all:
-	@for g in space-invaders asteroids frog hello; do \
+	@for g in space-invaders asteroids frog f1 hello; do \
 		echo ">>> Testing $$g <<<"; \
 		$(MAKE) test GAME=$$g || exit 1; \
 	done
