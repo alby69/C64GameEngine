@@ -223,9 +223,9 @@ const ROADMAP_ITEMS: RoadmapItem[] = [
   {
     id: 'prop-d64',
     title: 'Esportazione Immagine Disco .D64 (VICE / SD2IEC / Kung Fu Flash)',
-    status: 'Proposto',
+    status: 'Completato',
     category: 'Build & Test',
-    priority: 'Alta',
+    priority: 'Implementata',
     moduleTarget: 'src/utils/d64Builder.ts · WorkspaceView',
     summary:
       'Generatore client-side di file .D64 a 35 tracce con directory BAM standard per impacchettare uno o piu .PRG compilati dallo Studio in un singolo floppy virtuale pronto per hardware reale.',
@@ -236,9 +236,9 @@ const ROADMAP_ITEMS: RoadmapItem[] = [
   {
     id: 'prop-sprite-dbg',
     title: 'Overlay Hitbox AABB, Griglia Raster e Latch $D01E nel Monitor',
-    status: 'Proposto',
+    status: 'Completato',
     category: 'Editor & IDE',
-    priority: 'Alta',
+    priority: 'Implementata',
     moduleTarget: 'C64Monitor.tsx · WorkspaceView.tsx',
     summary:
       'Modalita diagnostica sovrapposta al Monitor VIC-II per visualizzare linee di split raster ($D012), bounding box di collision.asm, zone di spawn e stato dei registri $D01E/$D01F.',
@@ -249,9 +249,9 @@ const ROADMAP_ITEMS: RoadmapItem[] = [
   {
     id: 'prop-sid-multitrack',
     title: 'Sequenziatore SID a 3 Voci con Filtri Passa-Basso ($D415-$D418)',
-    status: 'Proposto',
+    status: 'Completato',
     category: 'Engine 6502',
-    priority: 'Media',
+    priority: 'Implementata',
     moduleTarget: 'engine/music_player.asm · SidStudioView.tsx',
     summary:
       'Estensione di music_player.asm con supporto polifonico fino a 3 tracce, modulazione cutoff/risonanza SID ($D415-$D417) ed esportazione compatta delle tabelle dal Sequenziatore Studio.',
@@ -262,9 +262,9 @@ const ROADMAP_ITEMS: RoadmapItem[] = [
   {
     id: 'prop-anim-timeline',
     title: 'Timeline Animazioni per Sprite 24x21 e Caratteri UDG ($3000)',
-    status: 'Proposto',
+    status: 'Completato',
     category: 'Editor & IDE',
-    priority: 'Media',
+    priority: 'Implementata',
     moduleTarget: 'SpriteStudioView.tsx · CharsetEditorView.tsx',
     summary:
       'Anteprima animata multi-frame con onion-skinning per sequenze sprite (es. 12 frame di Frog o 32 rotazioni nave) e cicli charset tipo tartarughe subacquee, con export tabelle durata.',
@@ -275,9 +275,9 @@ const ROADMAP_ITEMS: RoadmapItem[] = [
   {
     id: 'prop-pal-ntsc',
     title: 'Rilevamento Automatico PAL (50 Hz) / NTSC (60 Hz) e Delta-Timing',
-    status: 'Proposto',
+    status: 'Completato',
     category: 'Engine 6502',
-    priority: 'Media',
+    priority: 'Implementata',
     moduleTarget: 'engine/vic_driver.asm · engine/c64hw.inc',
     summary:
       'Routine vic_detect_tv_system durante il boot per adattare automaticamente velocita di gioco, sweep SID e linee massime di raster split fra C64 europei PAL e americani NTSC.',
@@ -288,15 +288,41 @@ const ROADMAP_ITEMS: RoadmapItem[] = [
   {
     id: 'prop-raster-profiler',
     title: 'Profiler Cicli CPU 6502 per Frame & Raster Band Budget',
-    status: 'Proposto',
+    status: 'Completato',
     category: 'Build & Test',
-    priority: 'Alta',
+    priority: 'Implementata',
     moduleTarget: 'tools/c64test.py · WorkspaceView.tsx',
     summary:
       'Misurazione automatica dei cicli consumati per ciascuna routine (_update, _draw, IRQ) rispetto al budget di 19.656 cicli per frame PAL con soglie di allerta in c64test.py.',
     impact: 'Previene rallentamenti o sforamenti delle linee raster su hardware reale.',
     actionLabel: 'Apri Workspace',
     onAction: 'workspace',
+  },
+  {
+    id: 'prop-f1-multitrack',
+    title: 'Motore F1 Multi-Tracciato con 24 Circuiti e Selezione Visiva',
+    status: 'Completato',
+    category: 'Giochi',
+    priority: 'Implementata',
+    moduleTarget: 'games/f1/f1_*.asm · f1Presets.ts',
+    summary:
+      'Gestione completa di 24 circuiti ufficiali con tabelle di lunghezza, curvatura, cielo e tavolozze scuderie integrate con gli editor di livello e schermata.',
+    impact: 'Garantisce varieta di tracciati e rigiocabilita arcade di livello superiore.',
+    actionLabel: 'Ispeziona F1',
+    onAction: 'workspace',
+  },
+  {
+    id: 'prop-f1-anim-sprites',
+    title: 'Sprite Multipli per Vetture F1 con Animazione di Sterzo',
+    status: 'Completato',
+    category: 'Editor & IDE',
+    priority: 'Implementata',
+    moduleTarget: 'games/f1/f1_sprites.asm · SpriteStudioView.tsx',
+    summary:
+      'Libreria di fotogrammi multipli per lo sprite vettura (inclinazione sinistra, centro, destra, boost) con scala di profondita a 5 taglie.',
+    impact: 'Migliora drasticamente il feedback visivo durante le curve e i sorpassi.',
+    actionLabel: 'Apri Suite Editor',
+    onAction: 'editor',
   },
 ];
 

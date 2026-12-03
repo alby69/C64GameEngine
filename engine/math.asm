@@ -154,6 +154,32 @@ math_clamp:
     rts
 
 ; -----------------------------------------------------------------------------
+; math_select_step - A = valore corrente, X = direzione (+1 o $FF/-1), Y = massimo
+; -----------------------------------------------------------------------------
+math_select_step:
+    sta ZP_TMP
+    cpx #$80
+    bcs .mss_minus
+    lda ZP_TMP
+    clc
+    adc #1
+    cmp Y
+    bcs .mss_at_max
+    rts
+.mss_at_max:
+    tya
+    rts
+.mss_minus:
+    lda ZP_TMP
+    sec
+    sbc #1
+    bcs .mss_done
+    lda #0
+.mss_done:
+    rts
+
+
+; -----------------------------------------------------------------------------
 ; Vettori unitari a 32 angoli (scala 12) per fisica a 360 gradi
 ; Angolo 0 = verso l'alto (0, -12), senso orario ogni 11.25 gradi.
 ; -----------------------------------------------------------------------------
