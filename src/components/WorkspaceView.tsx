@@ -92,8 +92,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
     allFiles.find((f) => f.id === selectedFileId) ?? activeProject.files[0] ?? ENGINE_FILES[0];
 
   React.useEffect(() => {
-    const belongsToActive = allFiles.some((f) => f.id === selectedFileId);
-    if (!belongsToActive && activeProject.files.length > 0) {
+    if (activeProject.files.length > 0) {
       setSelectedFileId(activeProject.files[0].id);
     }
   }, [activeProject.id]);
@@ -141,6 +140,37 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
         if (addr === 0x036b) return 50; // 50 Hz
       }
 
+      if (activeProject.slug === 'donkey-kong') {
+        const dkScore0 = parseInt(String(Math.floor(hwState.score / 10000) % 100).padStart(2, '0'), 16) || 0;
+        const dkScore1 = parseInt(String(Math.floor(hwState.score / 100) % 100).padStart(2, '0'), 16) || 0;
+        const dkScore2 = parseInt(String(hwState.score % 100).padStart(2, '0'), 16) || 0;
+        const dkBonusHi = parseInt(String(hwState.bulletY % 100).padStart(2, '0'), 16) || 0;
+        if (addr === 0x0020) return hwState.gameState === 'TITLE' ? 0 : hwState.gameState === 'PLAYING' ? 1 : 4;
+        if (addr === 0x0021) return hwState.frame & 0xff;
+        if (addr === 0x0022) return hwState.lives & 0xff;
+        if (addr === 0x0023) return hwState.wave & 0xff;
+        if (addr === 0x0025) return dkScore0;
+        if (addr === 0x0026) return dkScore1;
+        if (addr === 0x0027) return dkScore2;
+        if (addr === 0x002b) return dkBonusHi;
+        if (addr === 0x0031) return hwState.bulletOn ? 1 : 0;
+        if (addr === 0x0384) return 10;
+        if (addr === 0x0385) return hwState.bulletX & 0xff;
+        if (addr === 0x0388) return 1;
+        if (addr === 0x0389) return 4;
+        if (addr === 0x038a) return 0x40;
+        if (addr === 0x038b) return 12;
+        if (addr === 0x0390) return hwState.gameState === 'PLAYING' ? 1 : 0;
+        if (addr === 0x0391) return hwState.playerX & 0xff;
+        if (addr === 0x0392) return (hwState.playerX >> 8) & 1;
+        if (addr === 0x0393) return hwState.playerY & 0xff;
+        if (addr === 0x0398) return 1;
+        if (addr === 0x03a2) return 0xff;
+        if (addr === 0x03a3) return 0x80;
+        if (addr === 0x03a4) return 10;
+        if (addr === 0xc108) return hwState.gameState === 'TITLE' ? 4 : Math.min(24, 6 + hwState.bulletX);
+      }
+
       if (addr === 0x0009) return hwState.playerX & 0xff;
       if (addr === 0x000a) return hwState.playerY & 0xff;
       if (addr === 0x001c) return (hwState.frame * 37 + 0x5a) & 0xff;
@@ -179,7 +209,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
         : dumpRegion === 'zp-game'
         ? { start: 0x0020, count: 48 }
         : dumpRegion === 'engine-ram'
-        ? { start: 0x0300, count: 72 }
+        ? { start: 0x0300, count: 168 }
         : dumpRegion === 'mux'
         ? { start: activeProject.slug === 'frog' ? 0xc110 : 0xc000, count: 48 }
         : { start: assembly.loadAddress, count: 48 };
@@ -211,6 +241,8 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
     const baseCycles =
       activeProject.slug === 'f1'
         ? 8420
+        : activeProject.slug === 'donkey-kong'
+        ? 7980
         : activeProject.slug === 'asteroids'
         ? 7640
         : activeProject.slug === 'frog'
@@ -462,14 +494,14 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
         <div className="flex-1 overflow-auto max-h-[680px]">
           {editorMode === 'edit' && !activeFile.readOnly ? (
             <textarea
-              value={activeFile.content}
+              value={activeFile.content || ''}
               onChange={(e) => onUpdateFileContent(activeProject.id, activeFile.id, e.target.value)}
               spellCheck={false}
               className="w-full h-full min-h-[560px] p-4 bg-[#0d1117] text-[#e6edf3] font-mono text-xs leading-6 resize-none focus:outline-none"
             />
           ) : (
             <pre className="p-4 text-xs leading-6 font-mono bg-[#0d1117] min-h-full overflow-x-auto">
-              {activeFile.content.split(/\r?\n/).map((line, i) => (
+              {(activeFile.content || '').split(/\r?\n/).map((line, i) => (
                 <div key={i} className="flex hover:bg-[#161b26]">
                   <span className="w-10 pr-4 text-right text-[#484f58] select-none shrink-0 tabular-nums">
                     {i + 1}
@@ -687,7 +719,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                 >
                   <option value="zp-game">Zero Page Gioco ($0020–$004F)</option>
                   <option value="zp-engine">Zero Page Engine ($0000–$001F)</option>
-                  <option value="engine-ram">Variabili Engine ($0300–$0347)</option>
+                  <option value="engine-ram">Variabili Engine ($0300–$03A7)</option>
                   <option value="mux">
                     {activeProject.slug === 'frog' ? 'Raster Lanes ($C110–$C13F)' : 'Multiplexer IRQ ($C000–$C02F)'}
                   </option>

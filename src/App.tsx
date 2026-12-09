@@ -9,7 +9,7 @@ import { LevelMapEditorView } from './components/LevelMapEditorView';
 import { SidStudioView } from './components/SidStudioView';
 import { RoadmapView } from './components/RoadmapView';
 import { HelpView } from './components/HelpView';
-import { CharTile, createInitialCharset } from './utils/charsetData';
+import { CharTile, createInitialCharsetForProject } from './utils/charsetData';
 
 type StudioTab = 'workspace' | 'wizard' | 'editor' | 'sid' | 'roadmap' | 'help';
 type EditorSubTab = 'sprites' | 'charset' | 'screen' | 'levels';
@@ -35,7 +35,13 @@ function App() {
   const [editorSubTab, setEditorSubTab] = useState<EditorSubTab>('charset');
   const [projects, setProjects] = useState<GameProject[]>(loadInitialProjects);
   const [activeProjectId, setActiveProjectId] = useState<string>(BUILTIN_PROJECTS[0].id);
-  const [charset, setCharset] = useState<CharTile[]>(createInitialCharset);
+  const [charsetsByProject, setCharsetsByProject] = useState<Record<string, CharTile[]>>(() => {
+    const map: Record<string, CharTile[]> = {};
+    for (const p of loadInitialProjects()) {
+      map[p.id] = createInitialCharsetForProject(p.slug);
+    }
+    return map;
+  });
 
   useEffect(() => {
     try {
@@ -47,6 +53,8 @@ function App() {
   }, [projects]);
 
   const activeProject = projects.find((p) => p.id === activeProjectId) ?? projects[0];
+  const activeCharset =
+    charsetsByProject[activeProject.id] ?? createInitialCharsetForProject(activeProject.slug);
 
   const handleOpenGameInWorkspace = (projectId: string) => {
     setActiveProjectId(projectId);
@@ -61,6 +69,10 @@ function App() {
       }
       return [...prev, newProject];
     });
+    setCharsetsByProject((prev) => ({
+      ...prev,
+      [newProject.id]: prev[newProject.id] ?? createInitialCharsetForProject(newProject.slug),
+    }));
     setActiveProjectId(newProject.id);
     setActiveTab('workspace');
   };
@@ -136,23 +148,31 @@ function App() {
   };
 
   const handleUpdateChar = (id: number, pixels: number[][], label?: string) => {
-    setCharset((prev) =>
-      prev.map((c) =>
-        c.id === id
-          ? {
-              ...c,
-              pixels,
-              ...(label !== undefined ? { label } : {}),
-            }
-          : c
-      )
-    );
+    setCharsetsByProject((prev) => {
+      const current = prev[activeProject.id] ?? createInitialCharsetForProject(activeProject.slug);
+      return {
+        ...prev,
+        [activeProject.id]: current.map((c) =>
+          c.id === id
+            ? {
+                ...c,
+                pixels,
+                ...(label !== undefined ? { label } : {}),
+              }
+            : c
+        ),
+      };
+    });
   };
 
   const handleAddChar = (tile: CharTile) => {
-    setCharset((prev) => {
-      if (prev.some((c) => c.id === tile.id)) return prev;
-      return [...prev, tile];
+    setCharsetsByProject((prev) => {
+      const current = prev[activeProject.id] ?? createInitialCharsetForProject(activeProject.slug);
+      if (current.some((c) => c.id === tile.id)) return prev;
+      return {
+        ...prev,
+        [activeProject.id]: [...current, tile],
+      };
     });
   };
 
@@ -287,7 +307,7 @@ function App() {
 
             {editorSubTab === 'charset' && (
               <CharsetEditorView
-                charset={charset}
+                charset={activeCharset}
                 onUpdateChar={handleUpdateChar}
                 onAddChar={handleAddChar}
                 activeProject={activeProject}
@@ -297,7 +317,7 @@ function App() {
 
             {editorSubTab === 'screen' && (
               <ScreenEditorView
-                charset={charset}
+                charset={activeCharset}
                 activeProject={activeProject}
                 onSaveFileToProject={handleSaveFileToProject}
               />
@@ -305,7 +325,7 @@ function App() {
 
             {editorSubTab === 'levels' && (
               <LevelMapEditorView
-                charset={charset}
+                charset={activeCharset}
                 activeProject={activeProject}
                 onSaveFileToProject={handleSaveFileToProject}
               />

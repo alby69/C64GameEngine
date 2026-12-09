@@ -13,6 +13,7 @@ import { C64_PALETTE, GameProject } from '../data/c64Catalog';
 import { CharTile, drawCharTileToCanvas } from '../utils/charsetData';
 import { FROG_GLYPH_BYTES, FROG_LANEDEF, drawMulticolorCharCell } from '../utils/frogPresets';
 import { buildF1TrackMap } from '../utils/f1Presets';
+import { buildDkStage1AttrGrid, buildDkStage1VisualGrid } from '../utils/dkPresets';
 import { downloadTextFile } from '../utils/c64Utils';
 import { playSidPresetSfx } from '../utils/sidAudio';
 
@@ -22,7 +23,17 @@ interface LevelMapEditorViewProps {
   onSaveFileToProject: (projectId: string, filename: string, content: string) => void;
 }
 
-type TileBehavior = 'empty' | 'solid' | 'platform' | 'ladder' | 'pickup' | 'hazard' | 'spawn';
+type TileBehavior =
+  | 'empty'
+  | 'solid'
+  | 'platform'
+  | 'ladder'
+  | 'ladder_broken'
+  | 'pickup'
+  | 'hazard'
+  | 'spawn';
+
+type ProjectScope = 'common' | 'frog' | 'f1' | 'donkey-kong';
 
 interface TileBrush {
   tileIdx: number;
@@ -30,37 +41,55 @@ interface TileBrush {
   color: number;
   name: string;
   behavior: TileBehavior;
+  scope: ProjectScope;
   multicolor?: boolean;
+  dkAttr?: 0 | 1 | 2 | 3; // 0=vuoto, 1=trave solida, 2=scala, 3=scala rotta
 }
 
 const TILE_PALETTE: TileBrush[] = [
-  { tileIdx: 0, charId: 0x20, color: 1, name: 'Vuoto / Asfalto', behavior: 'empty' },
-  { tileIdx: 1, charId: 0x60, color: 8, name: 'Muro Mattoni', behavior: 'solid' },
-  { tileIdx: 2, charId: 0x61, color: 15, name: 'Blocco Solido', behavior: 'solid' },
-  { tileIdx: 3, charId: 0x62, color: 3, name: 'Piattaforma', behavior: 'platform' },
-  { tileIdx: 4, charId: 0x63, color: 7, name: 'Scala', behavior: 'ladder' },
-  { tileIdx: 5, charId: 0x64, color: 7, name: 'Gemma (+100)', behavior: 'pickup' },
-  { tileIdx: 6, charId: 0x65, color: 2, name: 'Spuntoni', behavior: 'hazard' },
-  { tileIdx: 7, charId: 0x66, color: 13, name: 'Spawn Giocatore', behavior: 'spawn' },
-  { tileIdx: 8, charId: 0x6e, color: 14, name: 'Acqua', behavior: 'hazard' },
-  { tileIdx: 9, charId: 0x6f, color: 5, name: 'Cespuglio', behavior: 'empty' },
-  { tileIdx: 10, charId: 64, color: 15, name: 'Fiume (Frog)', behavior: 'hazard', multicolor: true },
-  { tileIdx: 11, charId: 65, color: 15, name: 'Tronco Sx (Frog)', behavior: 'platform', multicolor: true },
-  { tileIdx: 12, charId: 66, color: 15, name: 'Tronco C (Frog)', behavior: 'platform', multicolor: true },
-  { tileIdx: 13, charId: 67, color: 15, name: 'Tronco Dx (Frog)', behavior: 'platform', multicolor: true },
-  { tileIdx: 14, charId: 68, color: 13, name: 'Tartaruga Sx', behavior: 'platform', multicolor: true },
-  { tileIdx: 15, charId: 69, color: 13, name: 'Tartaruga Dx', behavior: 'platform', multicolor: true },
-  { tileIdx: 16, charId: 72, color: 11, name: 'Auto A Sx', behavior: 'hazard', multicolor: true },
-  { tileIdx: 17, charId: 73, color: 11, name: 'Auto A Dx', behavior: 'hazard', multicolor: true },
-  { tileIdx: 18, charId: 74, color: 10, name: 'Bolide Sx', behavior: 'hazard', multicolor: true },
-  { tileIdx: 19, charId: 75, color: 10, name: 'Bolide Dx', behavior: 'hazard', multicolor: true },
-  { tileIdx: 20, charId: 76, color: 15, name: 'Camion Rimorchio', behavior: 'hazard', multicolor: true },
-  { tileIdx: 21, charId: 77, color: 9, name: 'Camion Cabina', behavior: 'hazard', multicolor: true },
-  { tileIdx: 22, charId: 0x61, color: 5, name: 'Erba Circuito F1', behavior: 'hazard' },
-  { tileIdx: 23, charId: 0x61, color: 11, name: 'Asfalto F1', behavior: 'empty' },
-  { tileIdx: 24, charId: 0x61, color: 2, name: 'Cordolo Rosso F1', behavior: 'platform' },
-  { tileIdx: 25, charId: 0x61, color: 1, name: 'Traguardo F1', behavior: 'pickup' },
-  { tileIdx: 26, charId: 0x60, color: 12, name: 'Tribuna / Box F1', behavior: 'solid' },
+  // Common (0..9)
+  { tileIdx: 0, charId: 0x20, color: 1, name: 'Vuoto / Sfondo', behavior: 'empty', scope: 'common', dkAttr: 0 },
+  { tileIdx: 1, charId: 0x60, color: 8, name: 'Muro Mattoni', behavior: 'solid', scope: 'common', dkAttr: 1 },
+  { tileIdx: 2, charId: 0x61, color: 15, name: 'Blocco Solido', behavior: 'solid', scope: 'common', dkAttr: 1 },
+  { tileIdx: 3, charId: 0x62, color: 3, name: 'Piattaforma', behavior: 'platform', scope: 'common', dkAttr: 1 },
+  { tileIdx: 4, charId: 0x63, color: 7, name: 'Scala', behavior: 'ladder', scope: 'common', dkAttr: 2 },
+  { tileIdx: 5, charId: 0x64, color: 7, name: 'Gemma (+100)', behavior: 'pickup', scope: 'common', dkAttr: 0 },
+  { tileIdx: 6, charId: 0x65, color: 2, name: 'Spuntoni', behavior: 'hazard', scope: 'common', dkAttr: 0 },
+  { tileIdx: 7, charId: 0x66, color: 13, name: 'Spawn Giocatore', behavior: 'spawn', scope: 'common', dkAttr: 0 },
+  { tileIdx: 8, charId: 0x6e, color: 14, name: 'Acqua', behavior: 'hazard', scope: 'common', dkAttr: 0 },
+  { tileIdx: 9, charId: 0x6f, color: 5, name: 'Cespuglio', behavior: 'empty', scope: 'common', dkAttr: 0 },
+
+  // Frog (10..21)
+  { tileIdx: 10, charId: 64, color: 15, name: 'Fiume (Frog)', behavior: 'hazard', scope: 'frog', multicolor: true },
+  { tileIdx: 11, charId: 65, color: 15, name: 'Tronco Sx (Frog)', behavior: 'platform', scope: 'frog', multicolor: true },
+  { tileIdx: 12, charId: 66, color: 15, name: 'Tronco C (Frog)', behavior: 'platform', scope: 'frog', multicolor: true },
+  { tileIdx: 13, charId: 67, color: 15, name: 'Tronco Dx (Frog)', behavior: 'platform', scope: 'frog', multicolor: true },
+  { tileIdx: 14, charId: 68, color: 13, name: 'Tartaruga Sx', behavior: 'platform', scope: 'frog', multicolor: true },
+  { tileIdx: 15, charId: 69, color: 13, name: 'Tartaruga Dx', behavior: 'platform', scope: 'frog', multicolor: true },
+  { tileIdx: 16, charId: 72, color: 11, name: 'Auto A Sx', behavior: 'hazard', scope: 'frog', multicolor: true },
+  { tileIdx: 17, charId: 73, color: 11, name: 'Auto A Dx', behavior: 'hazard', scope: 'frog', multicolor: true },
+  { tileIdx: 18, charId: 74, color: 10, name: 'Bolide Sx', behavior: 'hazard', scope: 'frog', multicolor: true },
+  { tileIdx: 19, charId: 75, color: 10, name: 'Bolide Dx', behavior: 'hazard', scope: 'frog', multicolor: true },
+  { tileIdx: 20, charId: 76, color: 15, name: 'Camion Rimorchio', behavior: 'hazard', scope: 'frog', multicolor: true },
+  { tileIdx: 21, charId: 77, color: 9, name: 'Camion Cabina', behavior: 'hazard', scope: 'frog', multicolor: true },
+
+  // F1 2026 (22..26)
+  { tileIdx: 22, charId: 0x61, color: 5, name: 'Erba Circuito F1', behavior: 'hazard', scope: 'f1' },
+  { tileIdx: 23, charId: 0x61, color: 11, name: 'Asfalto F1', behavior: 'empty', scope: 'f1' },
+  { tileIdx: 24, charId: 0x61, color: 2, name: 'Cordolo Rosso F1', behavior: 'platform', scope: 'f1' },
+  { tileIdx: 25, charId: 0x61, color: 1, name: 'Traguardo F1', behavior: 'pickup', scope: 'f1' },
+  { tileIdx: 26, charId: 0x60, color: 12, name: 'Tribuna / Box F1', behavior: 'solid', scope: 'f1' },
+
+  // Donkey Kong 25m (27..35)
+  { tileIdx: 27, charId: 0x60, color: 2, name: 'Trave Acciaio', behavior: 'solid', scope: 'donkey-kong', dkAttr: 1 },
+  { tileIdx: 28, charId: 0x61, color: 3, name: 'Scala Normale', behavior: 'ladder', scope: 'donkey-kong', dkAttr: 2 },
+  { tileIdx: 29, charId: 0x62, color: 10, name: 'Scala Rotta', behavior: 'ladder_broken', scope: 'donkey-kong', dkAttr: 3 },
+  { tileIdx: 30, charId: 0x63, color: 14, name: 'Bidone OIL Sup', behavior: 'solid', scope: 'donkey-kong', dkAttr: 1 },
+  { tileIdx: 31, charId: 0x64, color: 14, name: 'Bidone OIL Inf', behavior: 'solid', scope: 'donkey-kong', dkAttr: 1 },
+  { tileIdx: 32, charId: 0x65, color: 8, name: 'Pila Barili', behavior: 'solid', scope: 'donkey-kong', dkAttr: 1 },
+  { tileIdx: 33, charId: 0x66, color: 10, name: 'Spawn / Cuore', behavior: 'spawn', scope: 'donkey-kong', dkAttr: 0 },
+  { tileIdx: 34, charId: 0x67, color: 3, name: 'Martello', behavior: 'pickup', scope: 'donkey-kong', dkAttr: 0 },
+  { tileIdx: 35, charId: 0x69, color: 7, name: 'Fiamma Bidone', behavior: 'hazard', scope: 'donkey-kong', dkAttr: 0 },
 ];
 
 const FROG_CHAR_TO_TILE: Record<number, number> = {
@@ -79,12 +108,46 @@ const FROG_CHAR_TO_TILE: Record<number, number> = {
   77: 21,
 };
 
+const DK_CHAR_TO_TILE: Record<number, number> = {
+  0x20: 0,
+  0x60: 27,
+  0x61: 28,
+  0x62: 29,
+  0x63: 30,
+  0x64: 31,
+  0x65: 32,
+  0x66: 33,
+  0x67: 34,
+  0x69: 35,
+  0x6a: 35,
+};
+
+function getBrushesForProject(slug: string): TileBrush[] {
+  if (slug === 'frog') {
+    return [TILE_PALETTE[0], ...TILE_PALETTE.filter((t) => t.scope === 'frog')];
+  }
+  if (slug === 'f1') {
+    return [TILE_PALETTE[0], ...TILE_PALETTE.filter((t) => t.scope === 'f1')];
+  }
+  if (slug === 'donkey-kong') {
+    return [TILE_PALETTE[0], ...TILE_PALETTE.filter((t) => t.scope === 'donkey-kong')];
+  }
+  return TILE_PALETTE.filter((t) => t.scope === 'common');
+}
+
 interface LevelData {
   id: string;
   name: string;
   cols: number;
   rows: number;
-  cells: number[][]; // tileIdx
+  cells: number[][]; // tileIdx globale in TILE_PALETTE
+}
+
+interface ProjectLevelState {
+  levels: LevelData[];
+  activeLevelId: string;
+  useRle: boolean;
+  exportAttrMap: boolean;
 }
 
 function createSampleLevel(cols = 20, rows = 12): number[][] {
@@ -97,7 +160,6 @@ function createSampleLevel(cols = 20, rows = 12): number[][] {
     grid[r][0] = 1;
     grid[r][cols - 1] = 1;
   }
-  // Piattaforme e gemme di esempio
   for (let c = 4; c <= 9; c++) grid[rows - 4][c] = 3;
   for (let c = 12; c <= 16; c++) grid[rows - 6][c] = 3;
   grid[rows - 2][2] = 7; // Spawn
@@ -111,27 +173,117 @@ function createSampleLevel(cols = 20, rows = 12): number[][] {
   return grid;
 }
 
+function buildFrogLevelData(): LevelData {
+  const frogCells = FROG_LANEDEF.map((row) =>
+    row.map((code) => FROG_CHAR_TO_TILE[code] ?? 0)
+  );
+  return { id: 'lvl-frog', name: 'Corsie Frog', cols: 40, rows: 9, cells: frogCells };
+}
+
+function buildF1LevelData(): LevelData {
+  const f1Map = buildF1TrackMap();
+  const mappedCells = f1Map.cells.map((row) =>
+    row.map((v) => (v === 0 ? 22 : v === 1 ? 23 : v === 2 ? 24 : v === 3 ? 25 : 26))
+  );
+  return {
+    id: 'lvl-f1-monza',
+    name: 'Circuito F1 Monza',
+    cols: f1Map.width,
+    rows: f1Map.height,
+    cells: mappedCells,
+  };
+}
+
+function buildDkStage1LevelData(): LevelData {
+  const vis = buildDkStage1VisualGrid();
+  const attr = buildDkStage1AttrGrid();
+  const cells = vis.map((row, r) =>
+    row.map((cell, c) => {
+      const mapped = DK_CHAR_TO_TILE[cell.charId];
+      if (mapped !== undefined) return mapped;
+      const a = attr[r]?.[c] ?? 0;
+      if (a === 1) return 27;
+      if (a === 2) return 28;
+      if (a === 3) return 29;
+      return 0;
+    })
+  );
+  // Segna spawn Jumpman in basso a sinistra sopra P1 e martelli raccoglibili
+  cells[21][6] = 33;
+  cells[13][7] = 34;
+  cells[16][33] = 34;
+  return {
+    id: 'lvl-dk-25m',
+    name: 'Stage 1 - 25m',
+    cols: 40,
+    rows: 25,
+    cells,
+  };
+}
+
+function buildInitialProjectLevelState(project: GameProject): ProjectLevelState {
+  if (project.slug === 'frog') {
+    return {
+      levels: [buildFrogLevelData()],
+      activeLevelId: 'lvl-frog',
+      useRle: false,
+      exportAttrMap: false,
+    };
+  }
+  if (project.slug === 'f1') {
+    return {
+      levels: [buildF1LevelData()],
+      activeLevelId: 'lvl-f1-monza',
+      useRle: false,
+      exportAttrMap: false,
+    };
+  }
+  if (project.slug === 'donkey-kong') {
+    return {
+      levels: [buildDkStage1LevelData()],
+      activeLevelId: 'lvl-dk-25m',
+      useRle: false,
+      exportAttrMap: true,
+    };
+  }
+  return {
+    levels: [{ id: 'lvl-1', name: 'Livello 1', cols: 20, rows: 12, cells: createSampleLevel(20, 12) }],
+    activeLevelId: 'lvl-1',
+    useRle: false,
+    exportAttrMap: false,
+  };
+}
+
 const BEHAVIOR_FLAG: Record<TileBehavior, number> = {
   empty: 0,
   solid: 1,
   platform: 2,
   ladder: 4,
+  ladder_broken: 64,
   pickup: 8,
   hazard: 16,
   spawn: 32,
 };
+
+function brushToAttrByte(brush: TileBrush): number {
+  if (brush.dkAttr !== undefined) return brush.dkAttr;
+  if (brush.behavior === 'solid' || brush.behavior === 'platform') return 1;
+  if (brush.behavior === 'ladder') return 2;
+  if (brush.behavior === 'ladder_broken') return 3;
+  return 0;
+}
 
 export const LevelMapEditorView: React.FC<LevelMapEditorViewProps> = ({
   charset,
   activeProject,
   onSaveFileToProject,
 }) => {
-  const [levels, setLevels] = useState<LevelData[]>([
-    { id: 'lvl-1', name: 'Livello 1', cols: 20, rows: 12, cells: createSampleLevel(20, 12) },
-  ]);
-  const [activeLevelId, setActiveLevelId] = useState('lvl-1');
-  const [selectedBrush, setSelectedBrush] = useState<number>(1);
-  const [useRle, setUseRle] = useState(false);
+  const [levelsByProject, setLevelsByProject] = useState<Record<string, ProjectLevelState>>(() => ({
+    [activeProject.id]: buildInitialProjectLevelState(activeProject),
+  }));
+
+  const projectBrushes = useMemo(() => getBrushesForProject(activeProject.slug), [activeProject.slug]);
+  const [selectedBrush, setSelectedBrush] = useState<number>(() => projectBrushes[1]?.tileIdx ?? 1);
   const [isPainting, setIsPainting] = useState(false);
   const [playMode, setPlayMode] = useState(false);
   const [playScore, setPlayScore] = useState(0);
@@ -145,7 +297,33 @@ export const LevelMapEditorView: React.FC<LevelMapEditorViewProps> = ({
     collected: new Set(),
   });
 
+  useEffect(() => {
+    setLevelsByProject((prev) => {
+      if (prev[activeProject.id]) return prev;
+      return {
+        ...prev,
+        [activeProject.id]: buildInitialProjectLevelState(activeProject),
+      };
+    });
+    const firstNonEmpty = projectBrushes[1]?.tileIdx ?? projectBrushes[0]?.tileIdx ?? 0;
+    setSelectedBrush(firstNonEmpty);
+    setPlayMode(false);
+  }, [activeProject.id, projectBrushes]);
+
+  const currentProjectState =
+    levelsByProject[activeProject.id] ?? buildInitialProjectLevelState(activeProject);
+  const { levels, activeLevelId, useRle, exportAttrMap } = currentProjectState;
   const activeLevel = levels.find((l) => l.id === activeLevelId) ?? levels[0];
+
+  const updateProjectState = (updater: (cur: ProjectLevelState) => ProjectLevelState) => {
+    setLevelsByProject((prev) => {
+      const cur = prev[activeProject.id] ?? buildInitialProjectLevelState(activeProject);
+      return {
+        ...prev,
+        [activeProject.id]: updater(cur),
+      };
+    });
+  };
 
   const charMap = useMemo(() => {
     const m = new Map<number, CharTile>();
@@ -155,8 +333,9 @@ export const LevelMapEditorView: React.FC<LevelMapEditorViewProps> = ({
 
   const paintCell = (r: number, c: number) => {
     if (playMode) return;
-    setLevels((prev) =>
-      prev.map((lvl) => {
+    updateProjectState((cur) => ({
+      ...cur,
+      levels: cur.levels.map((lvl) => {
         if (lvl.id !== activeLevel.id) return lvl;
         if (r < 0 || r >= lvl.rows || c < 0 || c >= lvl.cols) return lvl;
         return {
@@ -165,94 +344,89 @@ export const LevelMapEditorView: React.FC<LevelMapEditorViewProps> = ({
             ri !== r ? row : row.map((v, ci) => (ci !== c ? v : selectedBrush))
           ),
         };
-      })
-    );
+      }),
+    }));
   };
 
   const resizeLevel = (cols: number, rows: number) => {
-    setLevels((prev) =>
-      prev.map((lvl) => {
+    updateProjectState((cur) => ({
+      ...cur,
+      levels: cur.levels.map((lvl) => {
         if (lvl.id !== activeLevel.id) return lvl;
         const cells = Array.from({ length: rows }, (_, r) =>
           Array.from({ length: cols }, (__, c) => lvl.cells[r]?.[c] ?? 0)
         );
         return { ...lvl, cols, rows, cells };
-      })
-    );
+      }),
+    }));
   };
 
   const addLevel = () => {
     const idx = levels.length + 1;
     const newId = `lvl-${Date.now()}`;
-    setLevels((prev) => [
-      ...prev,
-      {
-        id: newId,
-        name: `Livello ${idx}`,
-        cols: activeLevel.cols,
-        rows: activeLevel.rows,
-        cells: createSampleLevel(activeLevel.cols, activeLevel.rows),
-      },
-    ]);
-    setActiveLevelId(newId);
+    const blankOrSample =
+      activeProject.slug === 'donkey-kong' || activeProject.slug === 'frog' || activeProject.slug === 'f1'
+        ? Array.from({ length: activeLevel.rows }, () => Array.from({ length: activeLevel.cols }, () => 0))
+        : createSampleLevel(activeLevel.cols, activeLevel.rows);
+    updateProjectState((cur) => ({
+      ...cur,
+      levels: [
+        ...cur.levels,
+        {
+          id: newId,
+          name: `Livello ${idx}`,
+          cols: activeLevel.cols,
+          rows: activeLevel.rows,
+          cells: blankOrSample,
+        },
+      ],
+      activeLevelId: newId,
+    }));
   };
 
   const deleteLevel = (id: string) => {
     if (levels.length <= 1) return;
-    const remaining = levels.filter((l) => l.id !== id);
-    setLevels(remaining);
-    if (activeLevelId === id) setActiveLevelId(remaining[0].id);
+    updateProjectState((cur) => {
+      const remaining = cur.levels.filter((l) => l.id !== id);
+      return {
+        ...cur,
+        levels: remaining,
+        activeLevelId: cur.activeLevelId === id ? remaining[0].id : cur.activeLevelId,
+      };
+    });
   };
 
-  const loadFrogLanesPreset = () => {
-    const frogCells = FROG_LANEDEF.map((row) =>
-      row.map((code) => FROG_CHAR_TO_TILE[code] ?? 0)
-    );
-    const existing = levels.find((l) => l.id === 'lvl-frog');
-    if (existing) {
-      setLevels((prev) =>
-        prev.map((l) => (l.id === 'lvl-frog' ? { ...l, cols: 40, rows: 9, cells: frogCells } : l))
-      );
-    } else {
-      setLevels((prev) => [
-        ...prev,
-        { id: 'lvl-frog', name: 'Corsie Frog', cols: 40, rows: 9, cells: frogCells },
-      ]);
-    }
+  const restoreProjectPreset = () => {
     setPlayMode(false);
-    setActiveLevelId('lvl-frog');
-    setSelectedBrush(11);
-  };
-
-  const loadF1MonzaPreset = () => {
-    const f1Map = buildF1TrackMap();
-    const mappedCells = f1Map.cells.map((row) =>
-      row.map((v) => (v === 0 ? 22 : v === 1 ? 23 : v === 2 ? 24 : v === 3 ? 25 : 26))
-    );
-    const existing = levels.find((l) => l.id === 'lvl-f1-monza');
-    if (existing) {
-      setLevels((prev) =>
-        prev.map((l) =>
-          l.id === 'lvl-f1-monza'
-            ? { ...l, cols: f1Map.width, rows: f1Map.height, cells: mappedCells }
-            : l
-        )
-      );
-    } else {
-      setLevels((prev) => [
-        ...prev,
-        {
-          id: 'lvl-f1-monza',
-          name: 'Circuito F1 Monza',
-          cols: f1Map.width,
-          rows: f1Map.height,
-          cells: mappedCells,
-        },
-      ]);
+    if (activeProject.slug === 'frog') {
+      const preset = buildFrogLevelData();
+      updateProjectState((cur) => ({
+        ...cur,
+        levels: [preset, ...cur.levels.filter((l) => l.id !== preset.id)],
+        activeLevelId: preset.id,
+      }));
+      setSelectedBrush(11);
+      return;
     }
-    setPlayMode(false);
-    setActiveLevelId('lvl-f1-monza');
-    setSelectedBrush(23);
+    if (activeProject.slug === 'f1') {
+      const preset = buildF1LevelData();
+      updateProjectState((cur) => ({
+        ...cur,
+        levels: [preset, ...cur.levels.filter((l) => l.id !== preset.id)],
+        activeLevelId: preset.id,
+      }));
+      setSelectedBrush(23);
+      return;
+    }
+    if (activeProject.slug === 'donkey-kong') {
+      const preset = buildDkStage1LevelData();
+      updateProjectState((cur) => ({
+        ...cur,
+        levels: [preset, ...cur.levels.filter((l) => l.id !== preset.id)],
+        activeLevelId: preset.id,
+      }));
+      setSelectedBrush(27);
+    }
   };
 
   const startPlayTest = () => {
@@ -260,7 +434,8 @@ export const LevelMapEditorView: React.FC<LevelMapEditorViewProps> = ({
     let spawnC = 1;
     for (let r = 0; r < activeLevel.rows; r++) {
       for (let c = 0; c < activeLevel.cols; c++) {
-        if (activeLevel.cells[r][c] === 7) {
+        const brush = TILE_PALETTE[activeLevel.cells[r][c]];
+        if (brush?.behavior === 'spawn') {
           spawnR = r;
           spawnC = c;
         }
@@ -290,7 +465,7 @@ export const LevelMapEditorView: React.FC<LevelMapEditorViewProps> = ({
 
       const tileId = activeLevel.cells[nr][nc];
       const brush = TILE_PALETTE[tileId] ?? TILE_PALETTE[0];
-      if (brush.behavior === 'solid') return;
+      if (brush.behavior === 'solid' || brush.behavior === 'ladder_broken') return;
 
       if (brush.behavior === 'hazard') {
         playSidPresetSfx('explosion');
@@ -315,6 +490,7 @@ export const LevelMapEditorView: React.FC<LevelMapEditorViewProps> = ({
   // Render map canvas
   useEffect(() => {
     let animId = 0;
+    const isFrog = activeProject.slug === 'frog';
     const render = () => {
       const canvas = canvasRef.current;
       if (!canvas) return;
@@ -334,13 +510,13 @@ export const LevelMapEditorView: React.FC<LevelMapEditorViewProps> = ({
       for (let r = 0; r < activeLevel.rows; r++) {
         for (let c = 0; c < activeLevel.cols; c++) {
           const tileIdx = activeLevel.cells[r][c];
-          if (playMode && tileIdx === 5 && playerRef.current.collected.has(`${r},${c}`)) {
+          const brush = TILE_PALETTE[tileIdx] ?? TILE_PALETTE[0];
+          if (playMode && brush.behavior === 'pickup' && playerRef.current.collected.has(`${r},${c}`)) {
             continue;
           }
-          if (playMode && tileIdx === 7) continue; // Hide spawn marker during test
-          const brush = TILE_PALETTE[tileIdx] ?? TILE_PALETTE[0];
-          const frogBytes = FROG_GLYPH_BYTES[brush.charId];
-          if (brush.multicolor && frogBytes) {
+          if (playMode && brush.behavior === 'spawn') continue;
+          const frogBytes = isFrog ? FROG_GLYPH_BYTES[brush.charId] : undefined;
+          if (isFrog && brush.multicolor && frogBytes) {
             drawMulticolorCharCell(
               ctx,
               frogBytes,
@@ -376,8 +552,7 @@ export const LevelMapEditorView: React.FC<LevelMapEditorViewProps> = ({
           ctx.stroke();
         }
       } else {
-        // Draw test hero sprite icon
-        const heroTile = charMap.get(0x67); // Stella/Hero
+        const heroTile = charMap.get(0x67) ?? charMap.get(0x66);
         drawCharTileToCanvas(
           ctx,
           heroTile,
@@ -394,50 +569,76 @@ export const LevelMapEditorView: React.FC<LevelMapEditorViewProps> = ({
     };
     render();
     return () => cancelAnimationFrame(animId);
-  }, [activeLevel, charMap, playMode, playScore]);
+  }, [activeLevel, charMap, playMode, playScore, activeProject.slug]);
 
   const levelsAsm = useMemo(() => {
     const p = activeProject.prefix;
-    const tileCharsLine = TILE_PALETTE.map((t) => `$${t.charId.toString(16).toUpperCase().padStart(2, '0')}`).join(', ');
-    const tileColsLine = TILE_PALETTE.map((t) => `$${t.color.toString(16).toUpperCase().padStart(2, '0')}`).join(', ');
-    const tileFlagsLine = TILE_PALETTE.map((t) => `$${BEHAVIOR_FLAG[t.behavior].toString(16).toUpperCase().padStart(2, '0')}`).join(', ');
+    const globalToLocalIdx = new Map<number, number>();
+    projectBrushes.forEach((b, i) => globalToLocalIdx.set(b.tileIdx, i));
+
+    const tileCharsLine = projectBrushes
+      .map((t) => `$${t.charId.toString(16).toUpperCase().padStart(2, '0')}`)
+      .join(', ');
+    const tileColsLine = projectBrushes
+      .map((t) => `$${t.color.toString(16).toUpperCase().padStart(2, '0')}`)
+      .join(', ');
+    const tileFlagsLine = projectBrushes
+      .map((t) => `$${BEHAVIOR_FLAG[t.behavior].toString(16).toUpperCase().padStart(2, '0')}`)
+      .join(', ');
 
     const levelBlocks = levels.map((lvl, idx) => {
       const n = idx + 1;
+      const mappedCells = lvl.cells.map((row) =>
+        row.map((globalIdx) => globalToLocalIdx.get(globalIdx) ?? 0)
+      );
+
+      let mainSection = '';
       if (!useRle) {
-        const rows = lvl.cells.map((row) => `    !byte ${row.join(', ')}`).join('\n');
-        return `; ${lvl.name} (${lvl.cols}x${lvl.rows}) - ${lvl.cols * lvl.rows} byte
+        const rows = mappedCells.map((row) => `    !byte ${row.join(', ')}`).join('\n');
+        mainSection = `; ${lvl.name} (${lvl.cols}x${lvl.rows}) - ${lvl.cols * lvl.rows} byte
 ${p}_level_${n}_cols = ${lvl.cols}
 ${p}_level_${n}_rows = ${lvl.rows}
 ${p}_level_${n}_map:
 ${rows}`;
-      }
-
-      // RLE encoding: [count, tileId], terminated by $00
-      const flat = lvl.cells.flat();
-      const rlePairs: string[] = [];
-      let i = 0;
-      while (i < flat.length) {
-        const val = flat[i];
-        let count = 1;
-        while (i + count < flat.length && flat[i + count] === val && count < 255) {
-          count++;
+      } else {
+        const flat = mappedCells.flat();
+        const rlePairs: string[] = [];
+        let i = 0;
+        while (i < flat.length) {
+          const val = flat[i];
+          let count = 1;
+          while (i + count < flat.length && flat[i + count] === val && count < 255) {
+            count++;
+          }
+          rlePairs.push(`${count},${val}`);
+          i += count;
         }
-        rlePairs.push(`${count},${val}`);
-        i += count;
-      }
-      return `; ${lvl.name} (RLE: [ripetizioni, tileId], fine = $00) - ${rlePairs.length * 2 + 1} byte
+        mainSection = `; ${lvl.name} (RLE: [ripetizioni, tileId], fine = $00) - ${rlePairs.length * 2 + 1} byte
 ${p}_level_${n}_cols = ${lvl.cols}
 ${p}_level_${n}_rows = ${lvl.rows}
 ${p}_level_${n}_rle:
     !byte ${rlePairs.join(', ')}, $00`;
+      }
+
+      if (!exportAttrMap) return mainSection;
+
+      const attrRows = lvl.cells.map((row) => {
+        const vals = row.map((globalIdx) => brushToAttrByte(TILE_PALETTE[globalIdx] ?? TILE_PALETTE[0]));
+        return `    !byte ${vals.join(',')}`;
+      });
+      return `${mainSection}
+
+; Mappa Attributi Collisione Secondaria per tile_collision_ext.asm (${lvl.cols}x${lvl.rows})
+; 0 = Vuoto, 1 = Solido/Trave, 2 = Scala Normale, 3 = Scala Rotta
+${p}_level_${n}_attr:
+${attrRows.join('\n')}`;
     });
 
     return `; =============================================================================
 ; ${activeProject.title.toUpperCase()} - ${p}_levels.asm
 ; =============================================================================
 ; Mappe dei livelli e proprieta' di collisione (generato da Level Map Editor).
-; Richiede: ENGINE_USE_TILEMAP = 1 prima di !src "engine.asm"
+; Richiede: ENGINE_USE_TILEMAP = 1${exportAttrMap ? ' + ENGINE_USE_TILE_COLLISION_EXT = 1' : ''}
 ; Flag collisione: $01=Solido, $02=Piattaforma, $04=Scala, $08=Gemma, $10=Pericolo
 ; =============================================================================
 
@@ -460,7 +661,11 @@ ${
     ? `    lda #<${p}_level_1_rle\n    sta ZP_SRC\n    lda #>${p}_level_1_rle\n    sta ZP_SRC + 1\n    lda #$00\n    sta ZP_DST\n    lda #$C2                 ; buffer RLE decompresso a $C200\n    sta ZP_DST + 1\n    jsr tilemap_unpack_rle\n    lda #$00\n    sta ZP_SRC\n    lda #$C2\n    sta ZP_SRC + 1`
     : `    lda #<${p}_level_1_map\n    sta ZP_SRC\n    lda #>${p}_level_1_map\n    sta ZP_SRC + 1`
 }
-    jsr tilemap_render_grid
+    jsr tilemap_render_grid${
+      exportAttrMap
+        ? `\n    lda #<${p}_level_1_attr\n    sta ZP_SRC\n    lda #>${p}_level_1_attr\n    sta ZP_SRC + 1\n    jsr tcoll_set_map`
+        : ''
+    }
     rts
 
 ${p}_tile_chars:
@@ -474,7 +679,7 @@ ${p}_tile_flags:
 
 ${levelBlocks.join('\n\n')}
 `;
-  }, [activeProject.prefix, activeProject.title, levels, useRle]);
+  }, [activeProject.prefix, activeProject.title, levels, useRle, exportAttrMap, projectBrushes]);
 
   const handleMousePaint = (e: React.MouseEvent<HTMLCanvasElement>) => {
     if (playMode) return;
@@ -504,25 +709,39 @@ ${levelBlocks.join('\n\n')}
             Editor Mappe dei Livelli (Tilemap & Collisioni)
           </h2>
           <p className="text-sm text-[#8b949e] mt-1">
-            Progetta livelli multi-stanza con flag di collisione e testali subito nel browser prima di esportare in <code className="text-[#ffa657]">{activeProject.prefix}_levels.asm</code>.
+            Progetta livelli multi-stanza per <code className="text-[#ffa657]">{activeProject.title}</code> ed esporta in{' '}
+            <code className="text-[#ffa657]">{activeProject.prefix}_levels.asm</code>.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={loadF1MonzaPreset}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#2a3347] bg-[#161b26] text-xs font-medium text-[#ffa657] hover:border-[#4f6df5] transition-colors whitespace-nowrap shrink-0"
-          >
-            Circuito F1 Monza (32×16)
-          </button>
-          <button
-            type="button"
-            onClick={loadFrogLanesPreset}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#2a3347] bg-[#161b26] text-xs font-medium text-[#7ee787] hover:border-[#4f6df5] transition-colors whitespace-nowrap shrink-0"
-          >
-            Corsie Frog (40×9)
-          </button>
+          {activeProject.slug === 'f1' && (
+            <button
+              type="button"
+              onClick={restoreProjectPreset}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#2a3347] bg-[#161b26] text-xs font-medium text-[#ffa657] hover:border-[#4f6df5] transition-colors whitespace-nowrap shrink-0"
+            >
+              Circuito F1 Monza (32×16)
+            </button>
+          )}
+          {activeProject.slug === 'frog' && (
+            <button
+              type="button"
+              onClick={restoreProjectPreset}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#2a3347] bg-[#161b26] text-xs font-medium text-[#7ee787] hover:border-[#4f6df5] transition-colors whitespace-nowrap shrink-0"
+            >
+              Corsie Frog (40×9)
+            </button>
+          )}
+          {activeProject.slug === 'donkey-kong' && (
+            <button
+              type="button"
+              onClick={restoreProjectPreset}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#2a3347] bg-[#161b26] text-xs font-medium text-[#ffa657] hover:border-[#4f6df5] transition-colors whitespace-nowrap shrink-0"
+            >
+              Stage 1 25m (40×25)
+            </button>
+          )}
           {!playMode ? (
             <button
               type="button"
@@ -602,7 +821,7 @@ ${levelBlocks.join('\n\n')}
                     type="button"
                     onClick={() => {
                       setPlayMode(false);
-                      setActiveLevelId(lvl.id);
+                      updateProjectState((cur) => ({ ...cur, activeLevelId: lvl.id }));
                     }}
                     className="flex-1 text-left font-medium"
                   >
@@ -623,42 +842,53 @@ ${levelBlocks.join('\n\n')}
           </div>
 
           {/* Dimensions & Compression */}
-          <div className="grid grid-cols-2 gap-3 border-t border-[#2a3347] pt-3">
-            <label className="space-y-1 text-xs">
-              <span className="text-[#8b949e]">Dimensioni Griglia</span>
-              <select
-                value={`${activeLevel.cols}x${activeLevel.rows}`}
-                onChange={(e) => {
-                  const [c, r] = e.target.value.split('x').map(Number);
-                  resizeLevel(c, r);
-                }}
-                className="w-full px-2 py-1.5 rounded border border-[#2a3347] bg-[#0d1117] text-xs text-white"
-              >
-                <option value="16x12">16×12 (192 byte)</option>
-                <option value="20x12">20×12 (240 byte)</option>
-                <option value="32x16">32×16 (512 byte)</option>
-                <option value="40x9">40×9 (Corsie Frog)</option>
-                <option value="40x25">40×25 (Schermo intero)</option>
-              </select>
-            </label>
-            <label className="flex items-center gap-2 pt-5 text-xs text-[#c9d1d9] cursor-pointer">
+          <div className="space-y-2.5 border-t border-[#2a3347] pt-3">
+            <div className="grid grid-cols-2 gap-3">
+              <label className="space-y-1 text-xs">
+                <span className="text-[#8b949e]">Dimensioni Griglia</span>
+                <select
+                  value={`${activeLevel.cols}x${activeLevel.rows}`}
+                  onChange={(e) => {
+                    const [c, r] = e.target.value.split('x').map(Number);
+                    resizeLevel(c, r);
+                  }}
+                  className="w-full px-2 py-1.5 rounded border border-[#2a3347] bg-[#0d1117] text-xs text-white"
+                >
+                  <option value="16x12">16×12 (192 byte)</option>
+                  <option value="20x12">20×12 (240 byte)</option>
+                  <option value="32x16">32×16 (512 byte)</option>
+                  <option value="40x9">40×9 (Corsie 40×9)</option>
+                  <option value="40x25">40×25 (Schermo intero)</option>
+                </select>
+              </label>
+              <label className="flex items-center gap-2 pt-5 text-xs text-[#c9d1d9] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={useRle}
+                  onChange={(e) => updateProjectState((cur) => ({ ...cur, useRle: e.target.checked }))}
+                  className="w-4 h-4 accent-[#4f6df5]"
+                />
+                <span>Comprimi RLE</span>
+              </label>
+            </div>
+            <label className="flex items-center gap-2 text-xs text-[#c9d1d9] cursor-pointer">
               <input
                 type="checkbox"
-                checked={useRle}
-                onChange={(e) => setUseRle(e.target.checked)}
+                checked={exportAttrMap}
+                onChange={(e) => updateProjectState((cur) => ({ ...cur, exportAttrMap: e.target.checked }))}
                 className="w-4 h-4 accent-[#4f6df5]"
               />
-              <span>Comprimi RLE</span>
+              <span>Esporta Mappa Attributi ($00-$03 · tile_collision_ext)</span>
             </label>
           </div>
 
           {/* Tile Palette */}
           <div className="border-t border-[#2a3347] pt-3 space-y-2">
             <div className="text-xs font-semibold text-[#8b949e]">
-              Tavolozza Tile & Comportamento ({TILE_PALETTE.length})
+              Tavolozza {activeProject.title} ({projectBrushes.length} tile)
             </div>
             <div className="grid grid-cols-2 gap-1.5 max-h-64 overflow-y-auto pr-1">
-              {TILE_PALETTE.map((t) => {
+              {projectBrushes.map((t, localIdx) => {
                 const tile = charMap.get(t.charId);
                 return (
                   <button
@@ -690,7 +920,7 @@ ${levelBlocks.join('\n\n')}
                     <div className="min-w-0">
                       <div className="text-xs font-medium truncate">{t.name}</div>
                       <div className="text-[10px] font-mono text-[#8b949e]">
-                        ID {t.tileIdx} · {t.behavior}
+                        ID {localIdx} · {t.behavior === 'ladder_broken' ? 'rotta' : t.behavior}
                       </div>
                     </div>
                   </button>
@@ -710,7 +940,7 @@ ${levelBlocks.join('\n\n')}
             <div className="flex items-center justify-between text-xs">
               <span className="text-[#8b949e]">
                 {playMode
-                  ? 'Modalità Test attiva: usa WASD o Frecce per muoverti, raccogli le gemme ed evita gli spuntoni.'
+                  ? 'Modalità Test attiva: usa WASD o Frecce per muoverti; le scale rotte bloccano il passaggio.'
                   : `Disegno su ${activeLevel.name} (${activeLevel.cols}×${activeLevel.rows})`}
               </span>
               <span className="font-mono text-[#d2a8ff] tabular-nums">
@@ -736,7 +966,8 @@ ${levelBlocks.join('\n\n')}
 
           <div className="rounded-lg border border-[#2a3347] bg-[#161b26] p-4 space-y-2">
             <div className="text-xs font-semibold text-white">
-              Anteprima Dati ACME ({useRle ? 'Compresso RLE' : 'Matrice Piatta'})
+              Anteprima Dati ACME ({useRle ? 'Compresso RLE' : 'Matrice Piatta'}
+              {exportAttrMap ? ' + Attributi $00-$03' : ''})
             </div>
             <pre className="p-3 rounded bg-[#0d1117] border border-[#242c3d] font-mono text-[11px] leading-5 text-[#c9d1d9] overflow-auto max-h-48">
               {levelsAsm}

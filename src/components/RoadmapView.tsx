@@ -21,7 +21,7 @@ interface RoadmapItem {
   summary: string;
   impact: string;
   actionLabel?: string;
-  onAction?: 'asteroids' | 'space-invaders' | 'frog' | 'editor' | 'sid' | 'wizard' | 'workspace';
+  onAction?: 'asteroids' | 'space-invaders' | 'frog' | 'donkey-kong' | 'editor' | 'sid' | 'wizard' | 'workspace';
 }
 
 const ROADMAP_ITEMS: RoadmapItem[] = [
@@ -324,6 +324,110 @@ const ROADMAP_ITEMS: RoadmapItem[] = [
     actionLabel: 'Apri Suite Editor',
     onAction: 'editor',
   },
+  {
+    id: 'prop-localstorage-scores',
+    title: 'Persistenza automatica High Score in LocalStorage',
+    status: 'Completato',
+    category: 'Editor & IDE',
+    priority: 'Implementata',
+    moduleTarget: 'C64Monitor.tsx · LocalStorage API',
+    summary:
+      'Salvataggio persistente dei record di punteggio (High Score) per ciascun gioco (Space Invaders, Asteroids, Frog, F1) tra sessioni di browser diverse.',
+    impact: 'Conserva i record personali di gioco anche dopo la chiusura o il refresh della pagina.',
+    actionLabel: 'Apri Monitor',
+    onAction: 'workspace',
+  },
+  {
+    id: 'prop-crt-customizer',
+    title: 'Selettore Tonalità Fosfori CRT (Ambra / Verde / Bianco)',
+    status: 'Completato',
+    category: 'Editor & IDE',
+    priority: 'Implementata',
+    moduleTarget: 'C64Monitor.tsx',
+    summary:
+      'Aggiunta opzione di personalizzazione dei fosfori del monitor virtuale (classico bianco PAL, verde monitor 1702, ambra terminale vintage).',
+    impact: 'Offre un esperienza visiva autentica personalizzabile per ogni utente.',
+    actionLabel: 'Apri Monitor',
+    onAction: 'workspace',
+  },
+  {
+    id: 'impl-tile-collision-ext',
+    title: 'Modulo engine/tile_collision_ext.asm (Mappa Attributi & Probe)',
+    status: 'Completato',
+    category: 'Engine 6502',
+    priority: 'Implementata',
+    moduleTarget: 'engine/tile_collision_ext.asm · $0382-$0383',
+    summary:
+      'Driver opzionale (ENGINE_USE_TILE_COLLISION_EXT = 1) per mappe attributi 40x25 separate da Screen RAM ($00=vuoto, $01=solido, $02=scala, $03=scala rotta), sonde check_tile_below/check_tile_ladder e check_aabb_pool.',
+    impact: 'Disaccoppia la grafica della schermata dalla fisica platformer e blocca le scale rotte.',
+    actionLabel: 'Ispeziona Donkey Kong',
+    onAction: 'donkey-kong',
+  },
+  {
+    id: 'impl-object-pool',
+    title: 'Modulo engine/object_pool.asm (Pool SoA 16 Entita Dinamiche)',
+    status: 'Completato',
+    category: 'Engine 6502',
+    priority: 'Implementata',
+    moduleTarget: 'engine/object_pool.asm · $C140-$C1DF',
+    summary:
+      'Gestore generico fino a 16 entita dinamiche (barili, fiamme, nemici, proiettili) con spawn/despawn, callback custom (pool_set_updater) e rendering automatico su sprite_mux.',
+    impact: 'Rimuove la gestione manuale degli array di entita da ogni nuovo gioco.',
+    actionLabel: 'Ispeziona Donkey Kong',
+    onAction: 'donkey-kong',
+  },
+  {
+    id: 'impl-platformer-physics',
+    title: 'Modulo engine/platformer_physics.asm (Gravita & Pendenze)',
+    status: 'Completato',
+    category: 'Engine 6502',
+    priority: 'Implementata',
+    moduleTarget: 'engine/platformer_physics.asm · $0388-$038B',
+    summary:
+      'Gravita verticale con velocita terminale, scorrimento su travi inclinate a gradini (1-2 px) e discesa probabilistica su scale normali tramite math_rand.',
+    impact: 'Fornisce fisica platformer riutilizzabile a nemici e oggetti del pool.',
+    actionLabel: 'Ispeziona Engine',
+    onAction: 'workspace',
+  },
+  {
+    id: 'impl-platformer-player',
+    title: 'Modulo engine/platformer_player.asm (FSM Giocatore Platformer)',
+    status: 'Completato',
+    category: 'Engine 6502',
+    priority: 'Implementata',
+    moduleTarget: 'engine/platformer_player.asm · $0390-$03A7',
+    summary:
+      'Macchina a stati finiti IDLE/WALK/CLIMB/JUMP indipendente dal gioco con salto parabolico, aggancio e snap automatico al centro scala e supporto mux o sprite hardware.',
+    impact: 'Accelera lo sviluppo di giochi platform a schermata fissa su C64GameEngine.',
+    actionLabel: 'Gioca a Donkey Kong',
+    onAction: 'donkey-kong',
+  },
+  {
+    id: 'impl-donkey-kong',
+    title: 'Nuovo gioco Donkey Kong (25m) sullo standard Engine',
+    status: 'Completato',
+    category: 'Giochi',
+    priority: 'Implementata',
+    moduleTarget: 'games/donkey-kong/dk_*.asm · dkPresets.ts · C64Monitor',
+    summary:
+      'Stage 1 (25m) completo in Assembly 6502 (0 scritture dirette $D000-$DC0F): DK 48x42 (4 sprite mux), Jumpman con martelli, Pauline, barili su travi inclinate, scale rotte, bidone OIL con fiamme e simulatore giocabile.',
+    impact: 'Valida tutta la nuova suite platformer dell engine su un classico arcade completo.',
+    actionLabel: 'Gioca a Donkey Kong',
+    onAction: 'donkey-kong',
+  },
+  {
+    id: 'impl-editor-scoping',
+    title: 'Isolamento Asset per Progetto negli Editor Visuali dello Studio',
+    status: 'Completato',
+    category: 'Editor & IDE',
+    priority: 'Implementata',
+    moduleTarget: 'Charset · Screen · LevelMap · SpriteStudio',
+    summary:
+      'Caratteri UDG, schermate 40x25, mappe livelli, tavolozze tile, timbri sprite e pulsanti preset sono ora strettamente filtrati in base al Progetto attivo senza mescolare asset tra giochi.',
+    impact: 'Mantiene puliti esportazione ASM e spazio tile/charset per ciascun gioco.',
+    actionLabel: 'Apri Suite Editor',
+    onAction: 'editor',
+  },
 ];
 
 export const RoadmapView: React.FC<RoadmapViewProps> = ({
@@ -356,6 +460,7 @@ export const RoadmapView: React.FC<RoadmapViewProps> = ({
     if (action === 'asteroids') onOpenGameInWorkspace('asteroids');
     else if (action === 'space-invaders') onOpenGameInWorkspace('space-invaders');
     else if (action === 'frog') onOpenGameInWorkspace('frog');
+    else if (action === 'donkey-kong') onOpenGameInWorkspace('donkey-kong');
     else if (action === 'workspace') onOpenTab('workspace');
     else if (action === 'editor') onOpenTab('editor');
     else if (action === 'sid') onOpenTab('sid');
@@ -424,22 +529,22 @@ export const RoadmapView: React.FC<RoadmapViewProps> = ({
             <div className="rounded-lg border border-[#2a3347] bg-[#161b26] p-4">
               <div className="text-xs text-[#8b949e]">Miglioramenti Implementati</div>
               <div className="text-2xl font-bold text-[#7ee787] mt-1 tabular-nums">{completedCount}</div>
-              <div className="text-[11px] text-[#8b949e] mt-1">Include raster_lanes, Asteroidi e Frog</div>
+              <div className="text-[11px] text-[#8b949e] mt-1">Include platformer, object pool, DK &amp; Frog</div>
             </div>
             <div className="rounded-lg border border-[#2a3347] bg-[#161b26] p-4">
               <div className="text-xs text-[#8b949e]">Proposte Aperte</div>
               <div className="text-2xl font-bold text-[#79c0ff] mt-1 tabular-nums">{proposedCount}</div>
-              <div className="text-[11px] text-[#8b949e] mt-1">Nuovo backlog evolutivo engine &amp; IDE</div>
+              <div className="text-[11px] text-[#8b949e] mt-1">Backlog evolutivo engine &amp; IDE completato</div>
             </div>
             <div className="rounded-lg border border-[#2a3347] bg-[#161b26] p-4">
               <div className="text-xs text-[#8b949e]">File Engine</div>
-              <div className="text-2xl font-bold text-white mt-1 tabular-nums">13</div>
-              <div className="text-[11px] text-[#8b949e] mt-1">VIC · SID · SPR · MUX · RASTER · TILE · COLL</div>
+              <div className="text-2xl font-bold text-white mt-1 tabular-nums">17</div>
+              <div className="text-[11px] text-[#8b949e] mt-1">VIC · SID · SPR · MUX · POOL · PPLY · TCOLL</div>
             </div>
             <div className="rounded-lg border border-[#2a3347] bg-[#161b26] p-4">
               <div className="text-xs text-[#8b949e]">Giochi &amp; Test Suite</div>
-              <div className="text-2xl font-bold text-[#ffa657] mt-1 tabular-nums">4</div>
-              <div className="text-[11px] text-[#8b949e] mt-1">Space Invaders · Asteroidi · Frog · Hello</div>
+              <div className="text-2xl font-bold text-[#ffa657] mt-1 tabular-nums">7</div>
+              <div className="text-[11px] text-[#8b949e] mt-1">Space Invaders · Asteroidi · Frog · F1 · DK · Caverne · Hello</div>
             </div>
           </div>
 

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowDown,
   ArrowLeft,
@@ -14,7 +14,12 @@ import {
   Save,
 } from 'lucide-react';
 import { C64_PALETTE, GameProject } from '../data/c64Catalog';
-import { CharTile, FROG_GLYPH_TILES, charGridToAcmeBytes } from '../utils/charsetData';
+import {
+  CharTile,
+  DK_GLYPH_TILES,
+  FROG_GLYPH_TILES,
+  charGridToAcmeBytes,
+} from '../utils/charsetData';
 import { downloadTextFile } from '../utils/c64Utils';
 
 interface CharsetEditorViewProps {
@@ -51,6 +56,30 @@ export const CharsetEditorView: React.FC<CharsetEditorViewProps> = ({
   const [isDrawing, setIsDrawing] = useState<number | null>(null);
   const [copied, setCopied] = useState(false);
   const [savedNotice, setSavedNotice] = useState(false);
+
+  useEffect(() => {
+    if (activeProject.slug === 'frog') {
+      setMulticolorMode(true);
+      setBgColor(0);
+      setBg1Color(6);
+      setBg2Color(9);
+      setFgColor(7);
+      setFilterCat('grafica');
+      setSelectedId(65);
+    } else if (activeProject.slug === 'donkey-kong') {
+      setMulticolorMode(false);
+      setBgColor(0);
+      setFgColor(2);
+      setFilterCat('grafica');
+      setSelectedId(0x60);
+    } else {
+      setMulticolorMode(false);
+      setBgColor(activeProject.bgColor ?? 0);
+      setFgColor(3);
+      setFilterCat('grafica');
+      setSelectedId(0x60);
+    }
+  }, [activeProject.id, activeProject.slug, activeProject.bgColor]);
 
   const selectedChar = charset.find((c) => c.id === selectedId) ?? charset[0];
   const visibleChars = useMemo(
@@ -156,6 +185,23 @@ export const CharsetEditorView: React.FC<CharsetEditorViewProps> = ({
     setSelectedId(65);
   };
 
+  const handleLoadDkTiles = () => {
+    const existingIds = new Set(charset.map((c) => c.id));
+    for (const tile of DK_GLYPH_TILES) {
+      const pixelsCopy = tile.pixels.map((r) => [...r]);
+      if (existingIds.has(tile.id)) {
+        onUpdateChar(tile.id, pixelsCopy, tile.label);
+      } else {
+        onAddChar({ ...tile, pixels: pixelsCopy });
+      }
+    }
+    setMulticolorMode(false);
+    setBgColor(0);
+    setFgColor(2);
+    setFilterCat('grafica');
+    setSelectedId(0x60);
+  };
+
   const customGraphics = charset.filter((c) => c.category === 'grafica');
   const charsetAsm = useMemo(() => {
     const bg1Const = C64_PALETTE[bg1Color]?.constant ?? 'COLOR_DARKGREY';
@@ -216,13 +262,24 @@ ${activeProject.prefix}_custom_tiles:
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={handleLoadFrogTiles}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#2a3347] bg-[#161b26] text-xs font-medium text-[#7ee787] hover:border-[#4f6df5] transition-colors whitespace-nowrap shrink-0"
-          >
-            Carica Tile Frog
-          </button>
+          {activeProject.slug === 'frog' && (
+            <button
+              type="button"
+              onClick={handleLoadFrogTiles}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#2a3347] bg-[#161b26] text-xs font-medium text-[#7ee787] hover:border-[#4f6df5] transition-colors whitespace-nowrap shrink-0"
+            >
+              Ripristina Tile Frog
+            </button>
+          )}
+          {activeProject.slug === 'donkey-kong' && (
+            <button
+              type="button"
+              onClick={handleLoadDkTiles}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#2a3347] bg-[#161b26] text-xs font-medium text-[#ffa657] hover:border-[#4f6df5] transition-colors whitespace-nowrap shrink-0"
+            >
+              Ripristina Tile Donkey Kong
+            </button>
+          )}
           <button
             type="button"
             onClick={handleAddCustomChar}

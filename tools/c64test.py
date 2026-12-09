@@ -72,8 +72,6 @@ class C64:
 
     def write(self, addr, val):
         addr &= MASK
-        if addr == 0xD012:
-            return
         if addr == 0xDC00:               # la porta A guida le righe della tastiera
             self.kbd_row_mask = val
         self.mem[addr] = val & 0xFF
@@ -810,6 +808,68 @@ def test_frog(c64, symbols):
     return 0 if ok else 1
 
 
+def test_donkey_kong(c64, symbols):
+    loop_pc = symbols.get('dk_main_loop')
+    if loop_pc is None:
+        print("FAIL: dk_main_loop symbol not found")
+        return 1
+
+    print("== 1. titolo Donkey Kong (25m) ==")
+    if not run_frames(c64, loop_pc, 4):
+        return 1
+    screen_dump = "".join(decode_screen(screen_text(c64.mem, r, 0, 40)) for r in range(25))
+    ok_title = "DONKEY KONG" in screen_dump and c64.mem[symbols.get('MUX_VCOUNT', 0xC108)] >= 4
+    print("   titolo rilevato:", ok_title)
+
+    print("== 2. avvio partita con FIRE ==")
+    if not run_frames(c64, loop_pc, 1, joystick=0xEF):
+        return 1
+    if not run_frames(c64, loop_pc, 1, joystick=0xFF):
+        return 1
+    state = c64.mem[symbols.get('DK_STATE', 0x20)]
+    px0 = c64.mem[symbols.get('PPLY_X_LO', 0x0391)]
+    py0 = c64.mem[symbols.get('PPLY_Y', 0x0393)]
+    print("   DK_STATE:", state, "spawn:", px0, py0)
+    ok_start = state == 1 and px0 == 72 and py0 == 205
+
+    print("== 3. camminata destra (JOY_RIGHT) ==")
+    if not run_frames(c64, loop_pc, 15, joystick=0xF7):
+        return 1
+    px1 = c64.mem[symbols.get('PPLY_X_LO', 0x0391)]
+    print("   PPLY_X_LO: %d -> %d" % (px0, px1))
+    ok_walk = px1 > px0
+
+    print("== 4. salto parabolico (JOY_FIRE) ==")
+    if not run_frames(c64, loop_pc, 4, joystick=0xEF):
+        return 1
+    pstate_jmp = c64.mem[symbols.get('PPLY_STATE', 0x0390)]
+    py_jmp = c64.mem[symbols.get('PPLY_Y', 0x0393)]
+    print("   PPLY_STATE:", pstate_jmp, "PPLY_Y:", py_jmp)
+    ok_jump = pstate_jmp == 3 and py_jmp < py0
+
+    print("== 5. blocco scala rotta vs scala normale ==")
+    # Attende atterraggio poi verifica attributo mappa rotta ($03) a (row=20, col=8) e normale ($02) a (row=20, col=32)
+    if not run_frames(c64, loop_pc, 35, joystick=0xFF):
+        return 1
+    attr_ptr = c64.mem[0x0382] | (c64.mem[0x0383] << 8)
+    broken_attr = c64.mem[attr_ptr + 20 * 40 + 8] if attr_ptr else 0
+    normal_attr = c64.mem[attr_ptr + 20 * 40 + 32] if attr_ptr else 0
+    print("   attr rotta:", broken_attr, "attr normale:", normal_attr)
+    ok_ladders = broken_attr == 3 and normal_attr == 2
+
+    print("== 6. spawn barili in object_pool + 180 frame ==")
+    if not run_frames(c64, loop_pc, 180, joystick=0xFF):
+        return 1
+    pool_n = c64.mem[symbols.get('POOL_ACTIVE_N', 0x0385)]
+    mux_n = c64.mem[symbols.get('MUX_VCOUNT', 0xC108)]
+    print("   POOL_ACTIVE_N:", pool_n, "MUX_VCOUNT:", mux_n, "cicli:", c64.cycles)
+    ok_pool = pool_n >= 1 and mux_n >= 7
+
+    ok = ok_title and ok_start and ok_walk and ok_jump and ok_ladders and ok_pool
+    print("RISULTATO:", "TUTTI I TEST SUPERATI" if ok else "FALLITO")
+    return 0 if ok else 1
+
+
 def test_hello(c64, symbols):
     loop_pc = symbols.get('hello_loop') or symbols.get('hello_main_loop')
     if loop_pc is None:
@@ -839,7 +899,7 @@ def main():
     parser = argparse.ArgumentParser(description="Smoke test 6502 per giochi C64 Game Engine")
     parser.add_argument("prg", help="Percorso del file .prg compilato")
     parser.add_argument("symbols", nargs="?", default="", help="File dei simboli ACME (-l)")
-    parser.add_argument("--game", default="auto", help="Slug gioco (auto, space-invaders, asteroids, frog, hello)")
+    parser.add_argument("--game", default="auto", help="Slug gioco (auto, space-invaders, asteroids, frog, donkey-kong, hello)")
     args = parser.parse_args()
 
     c64 = C64(args.prg)
@@ -868,6 +928,8 @@ def main():
             game = "asteroids"
         elif "frog_main_loop" in symbols:
             game = "frog"
+        elif "dk_main_loop" in symbols:
+            game = "donkey-kong"
         elif "hello_loop" in symbols or "hello_main_loop" in symbols:
             game = "hello"
         else:
@@ -879,6 +941,8 @@ def main():
         return test_asteroids(c64, symbols)
     if game == "frog":
         return test_frog(c64, symbols)
+    if game == "donkey-kong":
+        return test_donkey_kong(c64, symbols)
     if game == "hello":
         return test_hello(c64, symbols)
     return test_generic(c64, symbols)

@@ -46,5 +46,21 @@
     !src "raster_lanes.asm"
 }
 
+!ifdef ENGINE_USE_TILE_COLLISION_EXT {
+    !src "tile_collision_ext.asm"
+}
+
+!ifdef ENGINE_USE_OBJECT_POOL {
+    !src "object_pool.asm"
+}
+
+!ifdef ENGINE_USE_PLATFORMER_PHYSICS {
+    !src "platformer_physics.asm"
+}
+
+!ifdef ENGINE_USE_PLATFORMER_PLAYER {
+    !src "platformer_player.asm"
+}
+
 
 

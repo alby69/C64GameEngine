@@ -211,6 +211,60 @@ Abilitato definendo `ENGINE_USE_MUSIC = 1` prima di `!src "engine.asm"`. Usa la 
 
 ---
 
+## tile_collision_ext.asm — Collisioni Mappa Attributi (Opzionale)
+
+Abilitato definendo `ENGINE_USE_TILE_COLLISION_EXT = 1` prima di `!src "engine.asm"`.
+
+| Routine | Input | Output / Effetto |
+|---|---|---|
+| `tcoll_set_map` | `ZP_SRC` = ptr mappa 40x25 (1000B) | Registra la mappa attributi secondaria (`$00`=vuoto, `$01`=solido, `$02`=scala, `$03`=scala rotta) |
+| `tcoll_get_tile_rc` | X = col (0-39), Y = riga (0-24) | `A` = attributo della cella (preserva `ZP_TMP_X/HI/Y`) |
+| `check_tile_below` | `ZP_TMP_X/HI`, `ZP_TMP_Y` | `A` = attributo, `X/Y` = col/riga, `C = 1` se `TCOLL_SOLID` |
+| `check_tile_ladder` | `ZP_TMP_X/HI`, `ZP_TMP_Y` | `A` = 1 scala, 2 scala rotta, 0 altro; `ZP_RESULT_LO/HI` = X centro |
+| `check_aabb_pool` | `ZP_TMP_X/HI/Y`, `ZP_ARG`=halfW, `ZP_ARG2`=halfH | `A` = indice slot pool in collisione o `$FF` |
+
+---
+
+## object_pool.asm — Pool Entita Dinamiche (Opzionale)
+
+Abilitato definendo `ENGINE_USE_OBJECT_POOL = 1` prima di `!src "engine.asm"`. Gestisce fino a 16 entita in `$C140-$C1DF`.
+
+| Routine | Input | Output / Effetto |
+|---|---|---|
+| `pool_init` | A = capacita (1-16) | Azzera i 16 slot SoA e resetta la callback |
+| `pool_spawn` | A = blk, Y = col, `ZP_TMP_X/HI/Y`, `ZP_ARG`=tipo, `ZP_ARG2`=vx | `A/X` = slot allocato o `$FF` |
+| `pool_despawn` | X = slot (0-15) | Disattiva lo slot |
+| `pool_set_updater` | A = `<cb`, X = `>cb` | Imposta la routine di update (chiamata con `X = slot`) |
+| `pool_update_all` | — | Invoca la callback per ogni slot attivo |
+| `pool_draw_all` | — | Accoda tutti gli slot attivi a `mux_add_sprite` |
+
+---
+
+## platformer_physics.asm — Fisica Piattaforme & Pendenze (Opzionale)
+
+Abilitato definendo `ENGINE_USE_PLATFORMER_PHYSICS = 1` prima di `!src "engine.asm"`. Richiede `ENGINE_USE_TILE_COLLISION_EXT = 1` e `ENGINE_USE_OBJECT_POOL = 1`.
+
+| Routine | Input | Output / Effetto |
+|---|---|---|
+| `pphys_init` | — | Imposta gravita=1, max_fall=4, ladder_prob=`$40`, probe_dx=12 |
+| `pphys_apply_gravity` | A = VY con segno | A = nuovo VY clampato a `PPHYS_MAX_FALL` |
+| `pphys_step_pool_entity` | X = slot pool | Applica VX 9-bit, segue gradini di travi (1-2 px) e gravita |
+| `pphys_try_ladder_down` | X = slot pool | A = 1 se inizia discesa su scala normale (`math_rand < PPHYS_LADDER_PROB`) |
+
+---
+
+## platformer_player.asm — FSM Giocatore Platformer (Opzionale)
+
+Abilitato definendo `ENGINE_USE_PLATFORMER_PLAYER = 1` prima di `!src "engine.asm"`.
+
+| Routine | Input | Output / Effetto |
+|---|---|---|
+| `pply_init` | `ZP_TMP_X/HI/Y`, A = base blk, X = col, Y = slot/`$FF` | Inizializza stato IDLE, velocita e parametri salto |
+| `pply_update` | — | Legge `input.asm`, aggiorna `IDLE`/`WALK`/`CLIMB`/`JUMP` e scale |
+| `pply_draw` | — | Seleziona il frame animato (+0..+7) e disegna via `sprite_mux` o `sprite_mgr` |
+
+---
+
 ## input.asm — Joystick e tastiera
 
 | Routine | Input | Output |
@@ -290,6 +344,6 @@ si_str_title:
 1. **Il motore non conosce il gioco**: nessun riferimento a punteggi, sprite,
    suoni o regole specifiche.
 2. **Zero page dell'engine**: `$02`-`$1F`. **Zero page del gioco**: `$20`-`$7F`.
-3. **Variabili assolute dell'engine**: `$0300`-`$0369`.
+3. **Variabili assolute dell'engine**: `$0300`-`$03A7`.
 4. Un gioco include `engine.asm` **una sola volta**.
 5. Ogni routine dell'engine fa **una sola cosa** (KISS) e non chiama il gioco.

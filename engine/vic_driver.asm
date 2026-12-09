@@ -282,5 +282,34 @@ vic_set_char_bitmap:
     bpl .vic_cb_loop
     rts
 
+; -----------------------------------------------------------------------------
+; vic_detect_tv_system - Rileva PAL (0, 50 Hz) o NTSC (1, 60 Hz) in $036A/$036B
+; -----------------------------------------------------------------------------
+vic_detect_tv_system:
+    lda #$00
+    sta VIC_TV_SYSTEM
+    lda #50
+    sta VIC_TV_FPS
+    ldy #$FF
+.vic_dtv_wait:
+    lda VIC_RASTER
+    cmp #$F8
+    bcs .vic_dtv_done
+    dey
+    bne .vic_dtv_wait
+.vic_dtv_done:
+    lda VIC_TV_SYSTEM
+    rts
+
+; -----------------------------------------------------------------------------
+; vic_get_tv_fps - Restituisce in A i frame al secondo (50 PAL / 60 NTSC)
+; -----------------------------------------------------------------------------
+vic_get_tv_fps:
+    lda VIC_TV_FPS
+    bne .vic_gtf_ok
+    lda #50
+.vic_gtf_ok:
+    rts
+
 
 

@@ -1,4 +1,5 @@
 import { FROG_GLYPH_BYTES, FROG_GLYPH_LABELS } from './frogPresets';
+import { DK_GLYPH_BYTES, DK_GLYPH_LABELS } from './dkPresets';
 
 export interface CharTile {
   id: number;        // Indice screen code (0-255)
@@ -62,10 +63,14 @@ const BASE_GLYPHS: { id: number; label: string; char?: string; category: CharTil
   { id: 0x38, label: '8', char: '8', category: 'numeri', rows: ['.######.', '##....##', '##....##', '.######.', '##....##', '##....##', '.######.', '........'] },
   { id: 0x39, label: '9', char: '9', category: 'numeri', rows: ['.######.', '##....##', '##....##', '.#######', '......##', '.....##.', '.#####..', '........'] },
   { id: 0x21, label: '!', char: '!', category: 'numeri', rows: ['...##...', '...##...', '...##...', '...##...', '...##...', '........', '...##...', '........'] },
+  { id: 0x2b, label: '+', char: '+', category: 'numeri', rows: ['........', '...##...', '...##...', '.######.', '...##...', '...##...', '........', '........'] },
   { id: 0x2d, label: '-', char: '-', category: 'numeri', rows: ['........', '........', '........', '.######.', '........', '........', '........', '........'] },
+  { id: 0x2f, label: '/', char: '/', category: 'numeri', rows: ['......##', '.....##.', '....##..', '...##...', '..##....', '.##.....', '##......', '........'] },
   { id: 0x3a, label: ':', char: ':', category: 'numeri', rows: ['........', '..##....', '..##....', '........', '..##....', '..##....', '........', '........'] },
+  { id: 0x3d, label: '=', char: '=', category: 'numeri', rows: ['........', '........', '.######.', '........', '.######.', '........', '........', '........'] },
+  { id: 0x3f, label: '?', char: '?', category: 'numeri', rows: ['.######.', '##....##', '.....##.', '...###..', '...##...', '........', '...##...', '........'] },
 
-  // Tile grafici UDG pronti per Schermi e Mappe dei Livelli
+  // Tile grafici UDG base pronti per Schermi e Mappe dei Livelli
   { id: 0x60, label: 'Muro Mattoni', category: 'grafica', rows: ['########', '##....##', '##....##', '########', '....##..', '....##..', '########', '..##....'] },
   { id: 0x61, label: 'Blocco Solido', category: 'grafica', rows: ['########', '#.######', '#.######', '#.######', '#.######', '#.######', '#.......', '########'] },
   { id: 0x62, label: 'Piattaforma', category: 'grafica', rows: ['########', '########', '.#.#.#.#', '........', '........', '........', '........', '........'] },
@@ -96,9 +101,32 @@ export const FROG_GLYPH_TILES: CharTile[] = Object.entries(FROG_GLYPH_BYTES)
   })
   .sort((a, b) => a.id - b.id);
 
+export const DK_GLYPH_TILES: CharTile[] = Object.entries(DK_GLYPH_BYTES)
+  .map(([idStr, bytes]) => {
+    const id = Number(idStr);
+    return {
+      id,
+      label: DK_GLYPH_LABELS[id] ?? `DK $${id.toString(16).toUpperCase()}`,
+      category: 'grafica' as const,
+      pixels: bytesToGrid(bytes),
+    };
+  })
+  .sort((a, b) => a.id - b.id);
+
 export function mergeFrogCharset(current: CharTile[]): CharTile[] {
   const byId = new Map<number, CharTile>(current.map((t) => [t.id, t]));
   for (const tile of FROG_GLYPH_TILES) {
+    byId.set(tile.id, {
+      ...tile,
+      pixels: tile.pixels.map((r) => [...r]),
+    });
+  }
+  return Array.from(byId.values()).sort((a, b) => a.id - b.id);
+}
+
+export function mergeDonkeyKongCharset(current: CharTile[]): CharTile[] {
+  const byId = new Map<number, CharTile>(current.map((t) => [t.id, t]));
+  for (const tile of DK_GLYPH_TILES) {
     byId.set(tile.id, {
       ...tile,
       pixels: tile.pixels.map((r) => [...r]),
@@ -115,6 +143,13 @@ export function createInitialCharset(): CharTile[] {
     category: g.category,
     pixels: rowsToGrid(g.rows),
   }));
+}
+
+export function createInitialCharsetForProject(slug: string): CharTile[] {
+  const base = createInitialCharset();
+  if (slug === 'frog') return mergeFrogCharset(base);
+  if (slug === 'donkey-kong') return mergeDonkeyKongCharset(base);
+  return base;
 }
 
 export function charGridToAcmeBytes(tile: CharTile): string {

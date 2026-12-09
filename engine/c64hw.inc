@@ -271,6 +271,8 @@ RASTER_SPLIT_IDX = $0366  ; Indice banda corrente nell'IRQ raster
 RASTER_FRM       = $0367  ; Contatore frame incrementato dall'IRQ bande
 RASTER_BASE_CTRL2 = $0368 ; Registro base $D016 (es. $10 multicolor 38 col)
 RASTER_CHAR_BASE_HI = $0369 ; Pagina alta charset RAM (default $30 = $3000)
+VIC_TV_SYSTEM       = $036A ; Standard TV rilevato (0 = PAL, 1 = NTSC)
+VIC_TV_FPS          = $036B ; Frame rate rilevato (50 = PAL, 60 = NTSC)
 
 ; -----------------------------------------------------------------------------
 ; 8b. TABELLE BANDA RASTER-SPLIT SCROLL ($C110 - $C13F) PER raster_lanes.asm
@@ -303,5 +305,75 @@ MUX_MI        = $C10A     ; indice corrente nel multiplexer raster
 MUX_PH        = $C10B     ; fase IRQ (9 = pronto, 1 = split in corso)
 MUX_LOCK      = $C10C     ; spinlock pubblicazione frame
 MUX_FRM       = $C10D     ; contatore frame incrementato dall'IRQ raster
+
+; -----------------------------------------------------------------------------
+; 9. AREA ESTESA OBJECT POOL ($C140 - $C1DF) E VARIABILI PLATFORMER ($0382 - $03AF)
+; -----------------------------------------------------------------------------
+; Usati da tile_collision_ext.asm, object_pool.asm, platformer_physics.asm,
+; platformer_player.asm quando i rispettivi ENGINE_USE_* = 1 sono definiti.
+; -----------------------------------------------------------------------------
+POOL_MAX        = 16
+POOL_ACTIVE     = $C140   ; 16 byte: 0=libero, !=0 tipo entita' attiva
+POOL_X_LO       = $C150   ; 16 byte: coordinata X bassa
+POOL_X_HI       = $C160   ; 16 byte: 9° bit coordinata X (0/1)
+POOL_Y          = $C170   ; 16 byte: coordinata Y schermo
+POOL_VX         = $C180   ; 16 byte: velocita' X con segno
+POOL_VY         = $C190   ; 16 byte: velocita' Y con segno
+POOL_STATE      = $C1A0   ; 16 byte: stato entita' (es. rotola/scende scala)
+POOL_TIMER      = $C1B0   ; 16 byte: timer animazione o vita
+POOL_SPR        = $C1C0   ; 16 byte: blocco grafico sprite ($80+)
+POOL_COL        = $C1D0   ; 16 byte: colore sprite VIC-II (0-15)
+
+; Tile Collision Ext ($0382 - $0383)
+TCOLL_MAP_LO    = $0382   ; Puntatore mappa attributi 40x25 (byte basso)
+TCOLL_MAP_HI    = $0383   ; Puntatore mappa attributi 40x25 (byte alto)
+
+TCOLL_EMPTY      = $00    ; Cella vuota
+TCOLL_SOLID      = $01    ; Piattaforma / trave solida
+TCOLL_LADDER     = $02    ; Scala normale attraversabile
+TCOLL_LADDER_BRK = $03    ; Scala rotta (non scalabile dal giocatore)
+
+; Object Pool ($0384 - $0387)
+POOL_COUNT      = $0384   ; Capacita' configurata (1..16)
+POOL_ACTIVE_N   = $0385   ; Conteggio slot attivi
+POOL_CB_LO      = $0386   ; Callback update (byte basso)
+POOL_CB_HI      = $0387   ; Callback update (byte alto)
+
+; Platformer Physics ($0388 - $038B)
+PPHYS_GRAVITY     = $0388 ; Accelerazione gravita' (default 1)
+PPHYS_MAX_FALL    = $0389 ; Velocita' terminale caduta (default 4)
+PPHYS_LADDER_PROB = $038A ; Soglia probabilita' discesa scala (default $40)
+PPHYS_PROBE_DX    = $038B ; Offset X centro sonda piede (default 12)
+
+; Platformer Player ($0390 - $03A7)
+PPLY_STATE_IDLE   = 0
+PPLY_STATE_WALK   = 1
+PPLY_STATE_CLIMB  = 2
+PPLY_STATE_JUMP   = 3
+
+PPLY_STATE      = $0390   ; Stato corrente (IDLE/WALK/CLIMB/JUMP)
+PPLY_X_LO       = $0391   ; X giocatore (byte basso)
+PPLY_X_HI       = $0392   ; X giocatore (9° bit)
+PPLY_Y          = $0393   ; Y giocatore
+PPLY_VY         = $0394   ; Velocita' verticale con segno
+PPLY_FACING     = $0395   ; Direzione (0 = destra, 1 = sinistra)
+PPLY_ANIM_TMR   = $0396   ; Timer animazione
+PPLY_ANIM_FRM   = $0397   ; Frame animazione corrente (0/1)
+PPLY_ON_GROUND  = $0398   ; 1 se appoggiato su piattaforma solida
+PPLY_JUMP_VEL   = $0399   ; Impulso iniziale salto (default $FC = -4)
+PPLY_GRAV_DIV   = $039A   ; Divisore frame gravita' (default 3)
+PPLY_GRAV_CNT   = $039B   ; Contatore frame gravita'
+PPLY_WALK_SPD   = $039C   ; Velocita' camminata (default 1)
+PPLY_CLIMB_SPD  = $039D   ; Velocita' scala (default 1)
+PPLY_MIN_X_LO   = $039E   ; Limite sinistro X (basso)
+PPLY_MIN_X_HI   = $039F   ; Limite sinistro X (alto)
+PPLY_MAX_X_LO   = $03A0   ; Limite destro X (basso)
+PPLY_MAX_X_HI   = $03A1   ; Limite destro X (alto)
+PPLY_SPR_SLOT   = $03A2   ; Slot VIC-II ($FF se usa sprite_mux)
+PPLY_BASE_BLK   = $03A3   ; Blocco sprite base ($80+)
+PPLY_COLOR      = $03A4   ; Colore sprite
+PPLY_LADDER_X   = $03A5   ; X centro scala agganciata
+PPLY_PROBE_W    = $03A6   ; Semilarghezza sonda piedi (default 10)
+PPLY_MOVE_FLAGS = $03A7   ; Bit flags (bit 0 = blocca input)
 
 

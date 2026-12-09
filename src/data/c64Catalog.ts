@@ -11,6 +11,10 @@ import tilemapAsm from '../../engine/tilemap.asm?raw';
 import collisionAsm from '../../engine/collision.asm?raw';
 import musicPlayerAsm from '../../engine/music_player.asm?raw';
 import rasterLanesAsm from '../../engine/raster_lanes.asm?raw';
+import tileCollisionExtAsm from '../../engine/tile_collision_ext.asm?raw';
+import objectPoolAsm from '../../engine/object_pool.asm?raw';
+import platformerPhysicsAsm from '../../engine/platformer_physics.asm?raw';
+import platformerPlayerAsm from '../../engine/platformer_player.asm?raw';
 
 import siConfig from '../../games/space-invaders/si_config.inc?raw';
 import siMain from '../../games/space-invaders/si_main.asm?raw';
@@ -42,6 +46,19 @@ import f1Sprites from '../../games/f1/f1_sprites.asm?raw';
 
 import helloConfig from '../../games/hello/hello_config.inc?raw';
 import helloMain from '../../games/hello/hello_main.asm?raw';
+
+import caverneConfig from '../../games/caverne/caverne_config.inc?raw';
+import caverneMain from '../../games/caverne/caverne_main.asm?raw';
+import caverneScreens from '../../games/caverne/caverne_screens.asm?raw';
+import caverneTables from '../../games/caverne/caverne_tables.asm?raw';
+import caverneSprites from '../../games/caverne/caverne_sprites.asm?raw';
+
+import dkConfig from '../../games/donkey-kong/dk_config.inc?raw';
+import dkMain from '../../games/donkey-kong/dk_main.asm?raw';
+import dkHud from '../../games/donkey-kong/dk_hud.asm?raw';
+import dkScreens from '../../games/donkey-kong/dk_screens.asm?raw';
+import dkCharset from '../../games/donkey-kong/dk_charset.asm?raw';
+import dkSprites from '../../games/donkey-kong/dk_sprites.asm?raw';
 
 import apiReferenceMd from '../../docs/api_reference.md?raw';
 import gettingStartedMd from '../../docs/getting_started.md?raw';
@@ -114,6 +131,10 @@ export const ENGINE_FILES: VirtualFile[] = [
   { id: 'eng-coll', path: 'engine/collision.asm', name: 'collision.asm', folder: 'engine', readOnly: true, content: collisionAsm },
   { id: 'eng-mus', path: 'engine/music_player.asm', name: 'music_player.asm', folder: 'engine', readOnly: true, content: musicPlayerAsm },
   { id: 'eng-rl', path: 'engine/raster_lanes.asm', name: 'raster_lanes.asm', folder: 'engine', readOnly: true, content: rasterLanesAsm },
+  { id: 'eng-tce', path: 'engine/tile_collision_ext.asm', name: 'tile_collision_ext.asm', folder: 'engine', readOnly: true, content: tileCollisionExtAsm },
+  { id: 'eng-pool', path: 'engine/object_pool.asm', name: 'object_pool.asm', folder: 'engine', readOnly: true, content: objectPoolAsm },
+  { id: 'eng-pphys', path: 'engine/platformer_physics.asm', name: 'platformer_physics.asm', folder: 'engine', readOnly: true, content: platformerPhysicsAsm },
+  { id: 'eng-pply', path: 'engine/platformer_player.asm', name: 'platformer_player.asm', folder: 'engine', readOnly: true, content: platformerPlayerAsm },
 ];
 
 export const DOC_FILES: VirtualFile[] = [
@@ -237,6 +258,53 @@ export const BUILTIN_PROJECTS: GameProject[] = [
     files: [
       { id: 'hello-main', path: 'games/hello/hello_main.asm', name: 'hello_main.asm', folder: 'game', content: helloMain },
       { id: 'hello-cfg', path: 'games/hello/hello_config.inc', name: 'hello_config.inc', folder: 'game', content: helloConfig },
+    ],
+  },
+  {
+    id: 'caverne',
+    slug: 'caverne',
+    prefix: 'caverne',
+    title: 'Caverne Perdute',
+    description: 'Avventura a scorrimento in 3 livelli (grotta, ghiaccio, lava) con lupi, pipistrelli e idoli segreti.',
+    borderColor: 0,
+    bgColor: 0,
+    textColor: 1,
+    usesSprites: true,
+    usesSid: true,
+    usesInput: true,
+    titleLine1: 'CAVERNE PERDUTE C64',
+    titleLine2: 'PREMI SPAZIO PER INIZIARE',
+    isBuiltIn: true,
+    files: [
+      { id: 'cav-main', path: 'games/caverne/caverne_main.asm', name: 'caverne_main.asm', folder: 'game', content: caverneMain },
+      { id: 'cav-cfg', path: 'games/caverne/caverne_config.inc', name: 'caverne_config.inc', folder: 'game', content: caverneConfig },
+      { id: 'cav-tbl', path: 'games/caverne/caverne_tables.asm', name: 'caverne_tables.asm', folder: 'game', content: caverneTables },
+      { id: 'cav-scr', path: 'games/caverne/caverne_screens.asm', name: 'caverne_screens.asm', folder: 'game', content: caverneScreens },
+      { id: 'cav-spr', path: 'games/caverne/caverne_sprites.asm', name: 'caverne_sprites.asm', folder: 'game', content: caverneSprites },
+    ],
+  },
+  {
+    id: 'donkey-kong',
+    slug: 'donkey-kong',
+    prefix: 'dk',
+    title: 'Donkey Kong (25m)',
+    description: 'Stage 1 (25m) su C64GameEngine: 24 sprite mux, mappa attributi secondaria, object pool barili/fiamme e platformer player.',
+    borderColor: 0,
+    bgColor: 0,
+    textColor: 1,
+    usesSprites: true,
+    usesSid: true,
+    usesInput: true,
+    titleLine1: 'DONKEY KONG 25M',
+    titleLine2: 'PREMI FUOCO O SPAZIO PER GIOCARE',
+    isBuiltIn: true,
+    files: [
+      { id: 'dk-main', path: 'games/donkey-kong/dk_main.asm', name: 'dk_main.asm', folder: 'game', content: dkMain },
+      { id: 'dk-cfg', path: 'games/donkey-kong/dk_config.inc', name: 'dk_config.inc', folder: 'game', content: dkConfig },
+      { id: 'dk-hud', path: 'games/donkey-kong/dk_hud.asm', name: 'dk_hud.asm', folder: 'game', content: dkHud },
+      { id: 'dk-scr', path: 'games/donkey-kong/dk_screens.asm', name: 'dk_screens.asm', folder: 'game', content: dkScreens },
+      { id: 'dk-chr', path: 'games/donkey-kong/dk_charset.asm', name: 'dk_charset.asm', folder: 'game', content: dkCharset },
+      { id: 'dk-spr', path: 'games/donkey-kong/dk_sprites.asm', name: 'dk_sprites.asm', folder: 'game', content: dkSprites },
     ],
   },
 ];
@@ -418,6 +486,34 @@ export const ENGINE_API: EngineRoutine[] = [
     effect: 'Moltiplicazione 8x8 con segno complemento a 2 e stampa decimale 2 cifre',
     snippet: '    jsr math_mul8_signed\n    lda #42\n    jsr text_print_dec2',
   },
+  {
+    module: 'tile_collision_ext.asm',
+    name: 'tcoll_set_map / check_tile_below / check_tile_ladder / check_aabb_pool',
+    params: 'ZP_SRC = attr 40x25, ZP_TMP_X/HI, ZP_TMP_Y (!ifdef ENGINE_USE_TILE_COLLISION_EXT)',
+    effect: 'Mappa attributi secondaria 40x25 ($00-$03: vuoto/solido/scala/scala rotta), sonda piedi e AABB vs pool',
+    snippet: '    lda #<my_attr_map\n    sta ZP_SRC\n    lda #>my_attr_map\n    sta ZP_SRC + 1\n    jsr tcoll_set_map',
+  },
+  {
+    module: 'object_pool.asm',
+    name: 'pool_init / pool_spawn / pool_despawn / pool_update_all / pool_draw_all',
+    params: 'A = cap/blk, Y = col, ZP_TMP_X/HI/Y, ZP_ARG/2 (!ifdef ENGINE_USE_OBJECT_POOL)',
+    effect: 'Pool SoA fino a 16 entita dinamiche ($C140-$C1DF) con callback custom e invio automatico a sprite_mux',
+    snippet: '    lda #10\n    jsr pool_init\n    lda #<my_updater\n    ldx #>my_updater\n    jsr pool_set_updater',
+  },
+  {
+    module: 'platformer_physics.asm',
+    name: 'pphys_init / apply_gravity / step_pool_entity / try_ladder_down',
+    params: 'X = slot pool, A = vy (!ifdef ENGINE_USE_PLATFORMER_PHYSICS)',
+    effect: 'Gravita terminale, pendenze a gradini (stepped tiles 1-2 px) e discesa probabilistica su scale normali',
+    snippet: '    jsr pphys_init\n    jsr pphys_step_pool_entity',
+  },
+  {
+    module: 'platformer_player.asm',
+    name: 'pply_init / pply_update / pply_draw',
+    params: 'ZP_TMP_X/HI/Y, A = base blk, X = col, Y = slot/$FF (!ifdef ENGINE_USE_PLATFORMER_PLAYER)',
+    effect: 'FSM giocatore IDLE/WALK/CLIMB/JUMP con salto parabolico, aggancio scale e animazione automatica',
+    snippet: '    jsr pply_init\n    jsr pply_update\n    jsr pply_draw',
+  },
 ];
 
 export interface MemoryRegion {
@@ -430,14 +526,14 @@ export interface MemoryRegion {
 export const MEMORY_MAP: MemoryRegion[] = [
   { range: '$0002 – $001F', owner: 'Engine', purpose: 'Zero Page Engine', notes: 'Puntatori ZP_PTR, ZP_SRC, ZP_DST e temporanei condivisi' },
   { range: '$0020 – $007F', owner: 'Gioco', purpose: 'Zero Page Gioco', notes: '96 byte liberi per stato, coordinate, vite, punteggio' },
-  { range: '$0300 – $0381', owner: 'Engine', purpose: 'Variabili Engine v3', notes: 'VIC/scroll/sprite, IRQ $0314, KBD_MATRIX, collision, raster_lanes, PAL/NTSC ($036A), mus3 ($036C–$0381)' },
+  { range: '$0300 – $03A7', owner: 'Engine', purpose: 'Variabili Engine v4', notes: 'VIC/scroll/sprite, IRQ $0314, KBD_MATRIX, collision, raster_lanes, PAL/NTSC ($036A), mus3 ($036C–$0381), tcoll/pool/platformer ($0382–$03A7)' },
   { range: '$0400 – $07E7', owner: 'Engine', purpose: 'Screen RAM (40x25)', notes: '1000 byte gestiti da vic_driver.asm e text.asm' },
   { range: '$07F8 – $07FF', owner: 'Engine', purpose: 'Sprite Pointers', notes: '8 puntatori ai blocchi grafici (blocco = indirizzo / 64)' },
   { range: '$0801 – $0812', owner: 'Gioco', purpose: 'Stub BASIC + Trampolino', notes: '10 SYS 2064 + JMP entry point del gioco' },
-  { range: '$0813 – $1FFF', owner: 'Engine', purpose: 'Codice Libreria', notes: 'Moduli inclusi via engine.asm (mux, tilemap, raster_lanes se !ifdef)' },
-  { range: '$2000 – $2FFF', owner: 'Gioco', purpose: 'Dati Grafici Sprite', notes: 'Blocchi da 64 byte ($80 = $2000; 44 blocchi Asteroidi, 5 blocchi F1)' },
-  { range: '$3000 – $9FFF', owner: 'Gioco', purpose: 'Charset $3000, Codice & LUT $8000', notes: 'UDG $3000 (Frog), tabelle/HUD, LUT strada F1 $8000–$9067' },
-  { range: '$C000 – $C13F', owner: 'Engine', purpose: 'Buffer MUX & Raster Lanes', notes: '$C000-$C10D Sprite MUX (24 virt.); $C110-$C13F Raster Lanes' },
+  { range: '$0813 – $1FFF', owner: 'Engine', purpose: 'Codice Libreria', notes: 'Moduli inclusi via engine.asm (mux, tilemap, raster_lanes, pool, platformer se !ifdef)' },
+  { range: '$2000 – $2FFF', owner: 'Gioco', purpose: 'Dati Grafici Sprite', notes: 'Blocchi da 64 byte ($80 = $2000; 44 blocchi Asteroidi, 22 blocchi Donkey Kong, 5 blocchi F1)' },
+  { range: '$3000 – $9FFF', owner: 'Gioco', purpose: 'Charset $3000, Codice & LUT $8000', notes: 'UDG $3000 (Frog, Donkey Kong), tabelle/HUD, LUT strada F1 $8000–$9067' },
+  { range: '$C000 – $C1DF', owner: 'Engine', purpose: 'Buffer MUX, Lanes & Object Pool', notes: '$C000-$C10D Sprite MUX (24 virt.); $C110-$C13F Raster Lanes; $C140-$C1DF Object Pool (16 slot SoA)' },
   { range: '$C200 – $C828', owner: 'Gioco', purpose: 'Array Entita Estese', notes: 'Asteroidi, anelli corsie Frog o 22 vetture F1 ($C200–$C5DF)' },
   { range: '$D000 – $D02E', owner: 'Hardware', purpose: 'Registri VIC-II', notes: 'Coordinate sprite, raster $D012, colori bordo/sfondo' },
   { range: '$D400 – $D41C', owner: 'Hardware', purpose: 'Registri SID', notes: '3 voci audio, forme d’onda, ADSR, filtro $D415–$D418' },
@@ -488,4 +584,5 @@ export const AST_SPRITES_RAW = astSprites;
 export const FROG_SPRITES_RAW = frogSprites;
 export const F1_SPRITES_RAW = f1Sprites;
 export const F1_SCREENS_RAW = f1Screens;
+export const DK_SPRITES_RAW = dkSprites;
 

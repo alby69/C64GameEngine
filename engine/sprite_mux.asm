@@ -39,6 +39,7 @@ mux_init:
     sta MUX_FRM
     lda #$09
     sta MUX_PH
+    lda #$00
     sta VIC_SPR_ENA
     sta VIC_SPR_X_MSB
     sta VIC_SPR_MCOLOR
@@ -274,6 +275,12 @@ mux_irq_handler:
     lda MUX_CY
     clc
     adc #22
+    bcs .mux_top_clamp
+    cmp #255
+    bcc .mux_top_set
+.mux_top_clamp:
+    lda #254
+.mux_top_set:
     jsr vic_set_next_raster
     jmp .mux_irq_exit
 
@@ -288,6 +295,11 @@ mux_irq_handler:
     lda MUX_CY,x
     clc
     adc #22
+    bcs .mux_irq_assign
+    cmp #255
+    bcc .mux_split_cmp
+    lda #254
+.mux_split_cmp:
     cmp VIC_RASTER
     bcc .mux_irq_assign
     beq .mux_irq_assign

@@ -158,12 +158,13 @@ math_clamp:
 ; -----------------------------------------------------------------------------
 math_select_step:
     sta ZP_TMP
+    sty ZP_TMP2
     cpx #$80
     bcs .mss_minus
     lda ZP_TMP
     clc
     adc #1
-    cmp Y
+    cmp ZP_TMP2
     bcs .mss_at_max
     rts
 .mss_at_max:

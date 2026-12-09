@@ -15,7 +15,7 @@ import {
   RotateCcw,
   Save,
 } from 'lucide-react';
-import { C64_PALETTE, GameProject, SI_SPRITES_RAW } from '../data/c64Catalog';
+import { C64_PALETTE, GameProject } from '../data/c64Catalog';
 import {
   createEmptySpriteGrid,
   downloadTextFile,
@@ -69,7 +69,65 @@ const STAMP_PATTERNS: Record<string, string[]> = {
     '........######..........',
     '.........####...........',
   ],
+  Rana: [
+    '.....####....####.......',
+    '....######..######......',
+    '.....####....####.......',
+    '......##########........',
+    '....##############......',
+    '..###.##########.###....',
+    '..#....########....#....',
+    '......##########........',
+    '....####......####......',
+    '..###............###....',
+    '..#................#....',
+  ],
+  Barile: [
+    '.......########.........',
+    '.....############.......',
+    '....##############......',
+    '...###..######..###.....',
+    '...###..######..###.....',
+    '...################.....',
+    '...###..######..###.....',
+    '....##############......',
+    '.....############.......',
+    '.......########.........',
+  ],
+  Eroe: [
+    '........######..........',
+    '.......#########........',
+    '.......###.##...........',
+    '......##########........',
+    '.....############.......',
+    '....##############......',
+    '.......########.........',
+    '......##########........',
+    '......###....###........',
+    '.....####....####.......',
+  ],
+  Monoposto: [
+    '..........####..........',
+    '.........######.........',
+    '....################....',
+    '....################....',
+    '.........######.........',
+    '........########........',
+    '.......##########.......',
+    '......############......',
+    '..####################..',
+    '..####################..',
+    '.......##########.......',
+  ],
 };
+
+function getStampKeysForProject(slug: string): string[] {
+  if (slug === 'donkey-kong') return ['Eroe', 'Barile', 'Cuore'];
+  if (slug === 'frog') return ['Rana', 'Cuore'];
+  if (slug === 'f1') return ['Monoposto', 'Cuore'];
+  if (slug === 'space-invaders' || slug === 'asteroids') return ['Navicella', 'Asteroide', 'Cuore'];
+  return ['Eroe', 'Navicella', 'Cuore'];
+}
 
 function patternToGrid(rows: string[]): number[][] {
   const grid = createEmptySpriteGrid();
@@ -90,9 +148,10 @@ export const SpriteStudioView: React.FC<SpriteStudioViewProps> = ({
   onSaveSpriteToProject,
 }) => {
   const spriteSource =
-    activeProject.files.find((f) => f.name.includes('sprites'))?.content ?? SI_SPRITES_RAW;
+    activeProject.files.find((f) => f.name.includes('sprites'))?.content ?? '';
 
   const parsedSprites = useMemo(() => parseSpritesFromAsm(spriteSource), [spriteSource]);
+  const availableStamps = useMemo(() => getStampKeysForProject(activeProject.slug), [activeProject.slug]);
 
   const [selectedIdx, setSelectedIdx] = useState(0);
   const [label, setLabel] = useState(parsedSprites[0]?.label ?? `${activeProject.prefix}_sprite_new`);
@@ -428,7 +487,7 @@ export const SpriteStudioView: React.FC<SpriteStudioViewProps> = ({
           <div className="space-y-2 border-t border-[#2a3347] pt-4">
             <div className="text-xs font-medium text-[#c9d1d9]">Modelli rapidi per nuovo sprite</div>
             <div className="flex flex-wrap gap-1.5">
-              {Object.keys(STAMP_PATTERNS).map((name) => (
+              {availableStamps.map((name) => (
                 <button
                   key={name}
                   type="button"

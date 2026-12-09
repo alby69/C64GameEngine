@@ -15,6 +15,7 @@ import { C64_PALETTE, GameProject } from '../data/c64Catalog';
 import { CharTile, drawCharTileToCanvas } from '../utils/charsetData';
 import { FROG_GLYPH_BYTES, buildFrogTitleGrid, drawMulticolorCharCell } from '../utils/frogPresets';
 import { buildF1TitleGrid } from '../utils/f1Presets';
+import { buildDkStage1VisualGrid, buildDkTitleGrid } from '../utils/dkPresets';
 import { downloadTextFile } from '../utils/c64Utils';
 
 interface ScreenEditorViewProps {
@@ -56,8 +57,8 @@ function writeStringToScreen(
   }
 }
 
-function createTitlePreset(charset: CharTile[]): ScreenCell[][] {
-  const g = createBlankScreen(1);
+function createProjectTitlePreset(charset: CharTile[], project: GameProject): ScreenCell[][] {
+  const g = createBlankScreen(project.textColor || 1);
   // Cornice esterna
   for (let c = 1; c < COLS - 1; c++) {
     g[1][c] = { charId: 0x68, color: 14 };
@@ -72,14 +73,39 @@ function createTitlePreset(charset: CharTile[]): ScreenCell[][] {
   g[23][1] = { charId: 0x6c, color: 14 };
   g[23][COLS - 2] = { charId: 0x6d, color: 14 };
 
-  writeStringToScreen(g, 5, 6, 'C64 GAME ENGINE STUDIO', 3, charset);
-  writeStringToScreen(g, 8, 9, 'SCHERMATA TITOLO', 7, charset);
-  g[11][17] = { charId: 0x67, color: 7 };
-  g[11][19] = { charId: 0x66, color: 2 };
-  g[11][21] = { charId: 0x64, color: 3 };
-  writeStringToScreen(g, 16, 6, 'PREMI FIRE PER INIZIARE', 13, charset);
+  const line1 = (project.titleLine1 || project.title).toUpperCase().slice(0, 34);
+  const line2 = (project.titleLine2 || 'PREMI FIRE PER INIZIARE').toUpperCase().slice(0, 34);
+  writeStringToScreen(g, 6, Math.max(2, Math.floor((COLS - line1.length) / 2)), line1, 3, charset);
+  writeStringToScreen(g, 9, Math.max(2, Math.floor((COLS - project.title.length) / 2)), project.title.toUpperCase(), 7, charset);
+  g[12][17] = { charId: 0x67, color: 7 };
+  g[12][19] = { charId: 0x66, color: 2 };
+  g[12][21] = { charId: 0x64, color: 3 };
+  writeStringToScreen(g, 16, Math.max(2, Math.floor((COLS - line2.length) / 2)), line2, 13, charset);
   writeStringToScreen(g, 20, 12, 'HI-SCORE 00500', 1, charset);
   return g;
+}
+
+interface ProjectScreenState {
+  screen: ScreenCell[][];
+  borderColor: number;
+  bgColor: number;
+}
+
+function buildInitialScreenForProject(project: GameProject, charset: CharTile[]): ProjectScreenState {
+  if (project.slug === 'f1') {
+    return { screen: buildF1TitleGrid(), borderColor: 0, bgColor: 0 };
+  }
+  if (project.slug === 'frog') {
+    return { screen: buildFrogTitleGrid(), borderColor: 0, bgColor: 0 };
+  }
+  if (project.slug === 'donkey-kong') {
+    return { screen: buildDkTitleGrid(), borderColor: 0, bgColor: 0 };
+  }
+  return {
+    screen: createProjectTitlePreset(charset, project),
+    borderColor: project.borderColor ?? 6,
+    bgColor: project.bgColor ?? 0,
+  };
 }
 
 export const ScreenEditorView: React.FC<ScreenEditorViewProps> = ({
@@ -87,12 +113,12 @@ export const ScreenEditorView: React.FC<ScreenEditorViewProps> = ({
   activeProject,
   onSaveFileToProject,
 }) => {
-  const [screen, setScreen] = useState<ScreenCell[][]>(() => createTitlePreset(charset));
+  const [screensByProject, setScreensByProject] = useState<Record<string, ProjectScreenState>>(() => ({
+    [activeProject.id]: buildInitialScreenForProject(activeProject, charset),
+  }));
   const [tool, setTool] = useState<ScreenTool>('brush');
   const [selectedCharId, setSelectedCharId] = useState<number>(0x60);
   const [fgColor, setFgColor] = useState<number>(3);
-  const [borderColor, setBorderColor] = useState<number>(6);
-  const [bgColor, setBgColor] = useState<number>(0);
   const [showGrid, setShowGrid] = useState(true);
   const [cursor, setCursor] = useState<{ r: number; c: number }>({ r: 10, c: 10 });
   const [hoverCell, setHoverCell] = useState<{ r: number; c: number } | null>(null);
@@ -102,6 +128,48 @@ export const ScreenEditorView: React.FC<ScreenEditorViewProps> = ({
   const [savedNotice, setSavedNotice] = useState(false);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  useEffect(() => {
+    setScreensByProject((prev) => {
+      if (prev[activeProject.id]) return prev;
+      return {
+        ...prev,
+        [activeProject.id]: buildInitialScreenForProject(activeProject, charset),
+      };
+    });
+    setBoxStart(null);
+  }, [activeProject.id]);
+
+  const currentProjectScreen =
+    screensByProject[activeProject.id] ?? buildInitialScreenForProject(activeProject, charset);
+  const screen = currentProjectScreen.screen;
+  const borderColor = currentProjectScreen.borderColor;
+  const bgColor = currentProjectScreen.bgColor;
+
+  const setScreen = (updater: ScreenCell[][] | ((prev: ScreenCell[][]) => ScreenCell[][])) => {
+    setScreensByProject((prev) => {
+      const cur = prev[activeProject.id] ?? buildInitialScreenForProject(activeProject, charset);
+      const nextScreen = typeof updater === 'function' ? updater(cur.screen) : updater;
+      return {
+        ...prev,
+        [activeProject.id]: { ...cur, screen: nextScreen },
+      };
+    });
+  };
+
+  const setBorderColor = (val: number) => {
+    setScreensByProject((prev) => {
+      const cur = prev[activeProject.id] ?? buildInitialScreenForProject(activeProject, charset);
+      return { ...prev, [activeProject.id]: { ...cur, borderColor: val } };
+    });
+  };
+
+  const setBgColor = (val: number) => {
+    setScreensByProject((prev) => {
+      const cur = prev[activeProject.id] ?? buildInitialScreenForProject(activeProject, charset);
+      return { ...prev, [activeProject.id]: { ...cur, bgColor: val } };
+    });
+  };
 
   const charMap = useMemo(() => {
     const map = new Map<number, CharTile>();
@@ -250,12 +318,13 @@ export const ScreenEditorView: React.FC<ScreenEditorViewProps> = ({
     ctx.fillStyle = bgHex;
     ctx.fillRect(0, 0, 640, 400);
 
+    const isFrogMulticolor = activeProject.slug === 'frog';
     for (let r = 0; r < ROWS; r++) {
       for (let c = 0; c < COLS; c++) {
         const cell = screen[r][c];
         const tile = charMap.get(cell.charId);
-        const frogBytes = FROG_GLYPH_BYTES[cell.charId];
-        if ((cell.color & 8) !== 0 && (frogBytes || tile)) {
+        const frogBytes = isFrogMulticolor ? FROG_GLYPH_BYTES[cell.charId] : undefined;
+        if (isFrogMulticolor && (cell.color & 8) !== 0 && (frogBytes || tile)) {
           const bytes =
             frogBytes ??
             tile!.pixels.map((row) => row.reduce((acc, bit, idx) => acc | (bit << (7 - idx)), 0));
@@ -313,7 +382,7 @@ export const ScreenEditorView: React.FC<ScreenEditorViewProps> = ({
       ctx.lineWidth = 2;
       ctx.strokeRect(target.c * 16 + 1, target.r * 16 + 1, 14, 14);
     }
-  }, [screen, charMap, bgColor, showGrid, cursor, tool, boxStart]);
+  }, [screen, charMap, bgColor, showGrid, cursor, tool, boxStart, activeProject.slug]);
 
   const getCellFromMouse = (e: React.MouseEvent<HTMLCanvasElement>): { r: number; c: number } => {
     const rect = e.currentTarget.getBoundingClientRect();
@@ -387,35 +456,71 @@ ${colorRows.join('\n')}
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => {
-              setScreen(buildF1TitleGrid());
-              setBorderColor(0);
-              setBgColor(0);
-            }}
-            className="px-3 py-2 rounded-lg border border-[#2a3347] bg-[#161b26] text-xs font-medium text-[#ffa657] hover:border-[#4f6df5] whitespace-nowrap shrink-0"
-          >
-            Titolo F1 2026
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setScreen(buildFrogTitleGrid());
-              setBorderColor(0);
-              setBgColor(0);
-            }}
-            className="px-3 py-2 rounded-lg border border-[#2a3347] bg-[#161b26] text-xs font-medium text-[#7ee787] hover:border-[#4f6df5] whitespace-nowrap shrink-0"
-          >
-            Titolo Frog
-          </button>
-          <button
-            type="button"
-            onClick={() => setScreen(createTitlePreset(charset))}
-            className="px-3 py-2 rounded-lg border border-[#2a3347] bg-[#161b26] text-xs font-medium text-[#c9d1d9] hover:text-white whitespace-nowrap shrink-0"
-          >
-            Carica Schermata Titolo
-          </button>
+          {activeProject.slug === 'f1' && (
+            <button
+              type="button"
+              onClick={() => {
+                setScreen(buildF1TitleGrid());
+                setBorderColor(0);
+                setBgColor(0);
+              }}
+              className="px-3 py-2 rounded-lg border border-[#2a3347] bg-[#161b26] text-xs font-medium text-[#ffa657] hover:border-[#4f6df5] whitespace-nowrap shrink-0"
+            >
+              Titolo F1 2026
+            </button>
+          )}
+          {activeProject.slug === 'frog' && (
+            <button
+              type="button"
+              onClick={() => {
+                setScreen(buildFrogTitleGrid());
+                setBorderColor(0);
+                setBgColor(0);
+              }}
+              className="px-3 py-2 rounded-lg border border-[#2a3347] bg-[#161b26] text-xs font-medium text-[#7ee787] hover:border-[#4f6df5] whitespace-nowrap shrink-0"
+            >
+              Titolo Frog
+            </button>
+          )}
+          {activeProject.slug === 'donkey-kong' && (
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  setScreen(buildDkTitleGrid());
+                  setBorderColor(0);
+                  setBgColor(0);
+                }}
+                className="px-3 py-2 rounded-lg border border-[#2a3347] bg-[#161b26] text-xs font-medium text-[#ffa657] hover:border-[#4f6df5] whitespace-nowrap shrink-0"
+              >
+                Titolo Donkey Kong
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setScreen(buildDkStage1VisualGrid());
+                  setBorderColor(0);
+                  setBgColor(0);
+                }}
+                className="px-3 py-2 rounded-lg border border-[#2a3347] bg-[#161b26] text-xs font-medium text-[#7ee787] hover:border-[#4f6df5] whitespace-nowrap shrink-0"
+              >
+                Stage 1 25m (40×25)
+              </button>
+            </>
+          )}
+          {activeProject.slug !== 'f1' && activeProject.slug !== 'frog' && activeProject.slug !== 'donkey-kong' && (
+            <button
+              type="button"
+              onClick={() => {
+                setScreen(createProjectTitlePreset(charset, activeProject));
+                setBorderColor(activeProject.borderColor ?? 6);
+                setBgColor(activeProject.bgColor ?? 0);
+              }}
+              className="px-3 py-2 rounded-lg border border-[#2a3347] bg-[#161b26] text-xs font-medium text-[#c9d1d9] hover:text-white whitespace-nowrap shrink-0"
+            >
+              Titolo {activeProject.title}
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setScreen(createBlankScreen(fgColor))}
