@@ -10,23 +10,34 @@ import { SidStudioView } from './components/SidStudioView';
 import { RoadmapView } from './components/RoadmapView';
 import { HelpView } from './components/HelpView';
 import { CharTile, createInitialCharsetForProject } from './utils/charsetData';
+import { LEGO_TEMPLATES } from './data/legoRegistry';
+import { generateProjectFromManifest } from './utils/legoCodegen';
 
 type StudioTab = 'workspace' | 'wizard' | 'editor' | 'sid' | 'roadmap' | 'help';
 type EditorSubTab = 'sprites' | 'charset' | 'screen' | 'levels';
 
 const STORAGE_KEY = 'c64_game_engine_projects_v1';
 
+function createDefaultPingPongProject(): GameProject {
+  const pongTpl = LEGO_TEMPLATES.find((t) => t.id === 'pong-arena') ?? LEGO_TEMPLATES[0];
+  return generateProjectFromManifest(pongTpl.defaultManifest);
+}
+
 function loadInitialProjects(): GameProject[] {
+  const defaultPong = createDefaultPingPongProject();
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return BUILTIN_PROJECTS;
+    if (!raw) return [...BUILTIN_PROJECTS, defaultPong];
     const custom: GameProject[] = JSON.parse(raw);
-    if (!Array.isArray(custom)) return BUILTIN_PROJECTS;
+    if (!Array.isArray(custom)) return [...BUILTIN_PROJECTS, defaultPong];
     const builtInIds = new Set(BUILTIN_PROJECTS.map((p) => p.id));
     const filteredCustom = custom.filter((p) => p && p.id && !builtInIds.has(p.id));
-    return [...BUILTIN_PROJECTS, ...filteredCustom];
+    const hasPong = filteredCustom.some((p) => p.id === defaultPong.id);
+    return hasPong
+      ? [...BUILTIN_PROJECTS, ...filteredCustom]
+      : [...BUILTIN_PROJECTS, defaultPong, ...filteredCustom];
   } catch {
-    return BUILTIN_PROJECTS;
+    return [...BUILTIN_PROJECTS, defaultPong];
   }
 }
 
@@ -34,7 +45,7 @@ function App() {
   const [activeTab, setActiveTab] = useState<StudioTab>('workspace');
   const [editorSubTab, setEditorSubTab] = useState<EditorSubTab>('charset');
   const [projects, setProjects] = useState<GameProject[]>(loadInitialProjects);
-  const [activeProjectId, setActiveProjectId] = useState<string>(BUILTIN_PROJECTS[0].id);
+  const [activeProjectId, setActiveProjectId] = useState<string>('ping-pong');
   const [charsetsByProject, setCharsetsByProject] = useState<Record<string, CharTile[]>>(() => {
     const map: Record<string, CharTile[]> = {};
     for (const p of loadInitialProjects()) {
@@ -87,6 +98,10 @@ function App() {
         };
       })
     );
+  };
+
+  const handleUpdateProject = (updatedProject: GameProject) => {
+    setProjects((prev) => prev.map((p) => (p.id === updatedProject.id ? updatedProject : p)));
   };
 
   const handleResetProject = (projectId: string) => {
@@ -259,6 +274,7 @@ function App() {
             activeProjectId={activeProject.id}
             onSelectProject={setActiveProjectId}
             onUpdateFileContent={handleUpdateFileContent}
+            onUpdateProject={handleUpdateProject}
             onResetProject={handleResetProject}
             onOpenWizard={() => setActiveTab('wizard')}
           />

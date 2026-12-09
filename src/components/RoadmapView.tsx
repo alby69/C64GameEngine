@@ -26,6 +26,45 @@ interface RoadmapItem {
 
 const ROADMAP_ITEMS: RoadmapItem[] = [
   {
+    id: 'impl-lego-system',
+    title: 'Builder Visuale Lego (project.json) & Studio 3 Pannelli',
+    status: 'Completato',
+    category: 'Editor & IDE',
+    priority: 'Implementata',
+    moduleTarget: 'legoRegistry.ts · legoCodegen.ts · LegoStudioPanels.tsx',
+    summary:
+      'Sistema dichiarativo a blocchi componibili (PlayerEntity, PlatformerPlayer, SwarmSpawner, TrafficPool, ProjectileEmitter, ScoreHUD) con allocazione dinamica Zero Page ($20-$7F), editor regole IF->THEN, scena 320x200 drag&drop con snap 8x8 e Galleria Template + Prompt-to-Game.',
+    impact: 'Abilita la creazione visuale di giochi C64 mantenendo trasparenza totale e generazione automatica di sorgenti ACME 6502 puliti.',
+    actionLabel: 'Apri Nuovo Gioco',
+    onAction: 'wizard',
+  },
+  {
+    id: 'impl-emu6502-hitbox',
+    title: 'Esecutore Reale 6502 (.PRG) & Overlay Hitbox AABB',
+    status: 'Completato',
+    category: 'Build & Test',
+    priority: 'Implementata',
+    moduleTarget: 'src/utils/c64Emulator.ts · C64Monitor.tsx',
+    summary:
+      'Emulatore 6502 + VIC-II + CIA1 in TypeScript eseguito frame-by-frame sul vero .PRG compilato nel browser, completo di aritmetica BCD, sprite hardware ($D000-$D02E), latch $D01E/$D01F e overlay Hitbox AABB.',
+    impact: 'Consente di testare immediatamente qualsiasi gioco Lego o modificato in ASM direttamente su CPU 6502 reale.',
+    actionLabel: 'Apri Workspace',
+    onAction: 'workspace',
+  },
+  {
+    id: 'impl-png-c64',
+    title: 'Pipeline Importazione PNG -> C64 Sprite & Tile 8x8',
+    status: 'Completato',
+    category: 'Editor & IDE',
+    priority: 'Implementata',
+    moduleTarget: 'src/utils/pngToC64.ts · SpriteStudioView · CharsetEditorView',
+    summary:
+      'Convertitore browser da PNG a sprite 24x21 Hires, 12x21 Multicolore ($D01C) e tile 8x8 ($3000) con quantizzazione sulla palette VIC-II a 16 colori e segnalazione automatica dei vincoli colore per cella.',
+    impact: 'Accelera il porting di asset grafici mantenendo la piena conformita ai limiti hardware del C64.',
+    actionLabel: 'Apri Suite Editor',
+    onAction: 'editor',
+  },
+  {
     id: 'impl-mux',
     title: 'Raster Sprite Multiplexer (24 sprite virtuali)',
     status: 'Completato',

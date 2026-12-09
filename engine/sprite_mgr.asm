@@ -142,9 +142,13 @@ sprite_move:
     ldx ZP_TMP
     lda ZP_TMP_X
     sta SPR_XTABLE,x
-    sta $D000,x             ; VIC_SPR0_X + slot
+    txa
+    asl
+    tax
+    lda ZP_TMP_X
+    sta $D000,x             ; VIC_SPR0_X + slot * 2
     lda ZP_TMP_Y
-    sta $D001,x             ; VIC_SPR0_Y + slot
+    sta $D001,x             ; VIC_SPR0_Y + slot * 2
 .spr_move_done:
     rts
 

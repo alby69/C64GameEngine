@@ -183,21 +183,16 @@ export const HelpView: React.FC<HelpViewProps> = ({ onOpenGameInWorkspace, onOpe
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
                 <div className="p-4 rounded-lg border border-[#242c3d] bg-[#0d1117] space-y-1.5">
-                  <div className="font-semibold text-white">1. Workspace, Compilatore .PRG &amp; Debugger 6502</div>
+                  <div className="font-semibold text-white">1. Studio 3 Pannelli (Builder Lego) &amp; CPU 6502 Reale</div>
                   <p className="text-[#8b949e] leading-relaxed">
-                    Modifica i sorgenti <code className="text-[#ffa657]">.asm</code>, compila in tempo reale nel browser
-                    con download diretto di <code className="text-[#7ee787]">.PRG</code> /{' '}
-                    <code className="text-[#d2a8ff]">.symbols</code> e ispeziona registri CPU e dump Zero Page nella
-                    scheda <em>Debugger 6502</em> mentre giochi sul Monitor VIC-II.
+                    Alterna <em>Builder Lego</em> e <em>Codice ASM</em> nel Workspace: trascina entità sulla scena 320×200 (snap 8×8), definisci regole IF → THEN e verifica il gioco sul Monitor in modalità{' '}
+                    <code className="text-[#7ee787]">6502 Reale</code> con overlay <code className="text-[#ffa657]">Hitbox</code> ed esportazione <code className="text-[#79c0ff]">.PRG</code> / <code className="text-[#d2a8ff]">.D64</code>.
                   </p>
                 </div>
                 <div className="p-4 rounded-lg border border-[#242c3d] bg-[#0d1117] space-y-1.5">
-                  <div className="font-semibold text-white">2. Suite Editor Hires &amp; Multicolore (Preset Frog inclusi)</div>
+                  <div className="font-semibold text-white">2. Suite Editor, Importatore PNG &amp; Galleria Template</div>
                   <p className="text-[#8b949e] leading-relaxed">
-                    Disegna Caratteri 8×8 / 4×8 (<code className="text-[#d2a8ff]">$3000</code>, preset{' '}
-                    <em>Carica Tile Frog</em>), Schermi 40×25 (<code className="text-[#d2a8ff]">$0400</code> con{' '}
-                    <code className="text-[#7ee787]">tilemap.asm</code>, preset <em>Titolo Frog</em>), Mappe Livelli (
-                    <em>Corsie Frog 40×9</em>) e Sprite 24×21 / 12×21 (<code className="text-[#d2a8ff]">$2000</code>).
+                    Disegna o importa da <strong>PNG</strong> Caratteri 8×8 (<code className="text-[#d2a8ff]">$3000</code>) e Sprite 24×21 / 12×21 (<code className="text-[#d2a8ff]">$2000</code>) con controllo automatico dei vincoli colore VIC-II, oppure genera un gioco completo da Template o Prompt in <em>Nuovo Gioco</em>.
                   </p>
                 </div>
                 <div className="p-4 rounded-lg border border-[#242c3d] bg-[#0d1117] space-y-1.5">

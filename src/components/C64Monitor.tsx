@@ -1,6 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Maximize2, Minimize2, Monitor, Play, RotateCcw, Square, Volume2, VolumeX } from 'lucide-react';
-import { AST_SPRITES_RAW, C64_PALETTE, DK_SPRITES_RAW, F1_SPRITES_RAW, FROG_SPRITES_RAW, GameProject, SI_SPRITES_RAW } from '../data/c64Catalog';
+import { AST_SPRITES_RAW, C64_PALETTE, DK_SPRITES_RAW, ENGINE_FILES, F1_SPRITES_RAW, FROG_SPRITES_RAW, GameProject, SI_SPRITES_RAW } from '../data/c64Catalog';
+import { assembleProject } from '../utils/acmeAssembler';
+import { C64Emulator, EmulatorSnapshot, HardwareSpriteInfo } from '../utils/c64Emulator';
 import { ParsedSprite, parseSpritesFromAsm } from '../utils/c64Utils';
 import {
   FROG_BAYC,
@@ -46,6 +48,7 @@ export interface LiveHardwareState {
 interface C64MonitorProps {
   project: GameProject;
   onHardwareStateChange?: (state: LiveHardwareState) => void;
+  onRealCpuStateChange?: (snapshot: EmulatorSnapshot, mem: Uint8Array, sprites: HardwareSpriteInfo[]) => void;
   expanded?: boolean;
   onToggleExpand?: () => void;
 }
@@ -184,16 +187,54 @@ const STARS = Array.from({ length: 28 }, (_, i) => ({
 export const C64Monitor: React.FC<C64MonitorProps> = ({
   project,
   onHardwareStateChange,
+  onRealCpuStateChange,
   expanded = false,
   onToggleExpand,
 }) => {
+  const isLegoProj = project.files.some((f) => f.name === 'project.json');
+  const hasRichSim = ['space-invaders', 'asteroids', 'frog', 'f1', 'donkey-kong'].includes(project.slug);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const emuRef = useRef<C64Emulator | null>(null);
+  const emuImgRef = useRef<ImageData | null>(null);
+  const pressedCodesRef = useRef<Set<string>>(new Set());
+  const firePulseRef = useRef(0);
+
   const [running, setRunning] = useState(true);
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [crtEnabled, setCrtEnabled] = useState(true);
   const [phosphor, setPhosphor] = useState<'white' | 'green' | 'amber'>('white');
+  const [emuMode, setEmuMode] = useState<'real' | 'sim'>(() => (isLegoProj || !hasRichSim ? 'real' : 'sim'));
+  const [showHitboxes, setShowHitboxes] = useState(false);
+  const [emuBuildError, setEmuBuildError] = useState<string | null>(null);
   const [mode, setMode] = useState<'TITLE' | 'PLAYING' | 'GAMEOVER'>('TITLE');
   const [hudStats, setHudStats] = useState({ score: 0, hiScore: 300, lives: 3, wave: 1 });
+
+  useEffect(() => {
+    const lego = project.files.some((f) => f.name === 'project.json');
+    const rich = ['space-invaders', 'asteroids', 'frog', 'f1', 'donkey-kong'].includes(project.slug);
+    setEmuMode(lego || !rich ? 'real' : 'sim');
+  }, [project.id]);
+
+  const reloadRealPrg = () => {
+    const res = assembleProject(project, ENGINE_FILES);
+    if (!res.ok) {
+      setEmuBuildError(res.errors[0]?.message ?? 'Errore compilazione PRG');
+      emuRef.current = null;
+      return;
+    }
+    setEmuBuildError(null);
+    const emu = new C64Emulator();
+    emu.loadPrg(res.prgBytes);
+    // Esegue i primi frame di init finche non entra nel ciclo principale
+    for (let i = 0; i < 3; i++) emu.runFrame();
+    emuRef.current = emu;
+  };
+
+  useEffect(() => {
+    if (emuMode === 'real') {
+      reloadRealPrg();
+    }
+  }, [project, emuMode]);
 
   useEffect(() => {
     try {
@@ -533,6 +574,14 @@ export const C64Monitor: React.FC<C64MonitorProps> = ({
   };
 
   const resetSimulation = (keepHi = true) => {
+    if (emuMode === 'real') {
+      reloadRealPrg();
+      setMode('TITLE');
+      setHudStats((prev) => ({ score: 0, hiScore: keepHi ? prev.hiScore : 0, lives: 3, wave: 1 }));
+      setRunning(true);
+      return;
+    }
+
     if (project.slug === 'f1') {
       resetF1(keepHi);
       setMode('TITLE');
@@ -897,6 +946,12 @@ export const C64Monitor: React.FC<C64MonitorProps> = ({
   };
 
   const triggerFire = () => {
+    if (emuMode === 'real') {
+      firePulseRef.current = 8;
+      if (soundEnabled) playSidPresetSfx('blip');
+      return;
+    }
+
     if (project.slug === 'f1') {
       const f = f1Ref.current;
       if (f.mode === 'TITLE') {
@@ -991,7 +1046,26 @@ export const C64Monitor: React.FC<C64MonitorProps> = ({
       if (target && (target.tagName === 'TEXTAREA' || target.tagName === 'INPUT' || target.tagName === 'SELECT')) {
         return;
       }
+      pressedCodesRef.current.add(e.code);
       const k = e.key.toLowerCase();
+
+      if (emuMode === 'real') {
+        if (e.code === 'ArrowLeft' || k === 'a') keysRef.current.left = true;
+        if (e.code === 'ArrowRight' || k === 'd') keysRef.current.right = true;
+        if (e.code === 'ArrowUp' || k === 'w') {
+          e.preventDefault();
+          keysRef.current.up = true;
+        }
+        if (e.code === 'ArrowDown' || k === 's') {
+          e.preventDefault();
+          keysRef.current.down = true;
+        }
+        if (e.code === 'Space') {
+          e.preventDefault();
+          keysRef.current.fire = true;
+        }
+        return;
+      }
 
       if (project.slug === 'f1') {
         const f = f1Ref.current;
@@ -1155,8 +1229,9 @@ export const C64Monitor: React.FC<C64MonitorProps> = ({
     };
 
     const onKeyUp = (e: KeyboardEvent) => {
+      pressedCodesRef.current.delete(e.code);
       const k = e.key.toLowerCase();
-      if (project.slug === 'f1') {
+      if (project.slug === 'f1' && emuMode !== 'real') {
         if (e.code === 'ArrowLeft' || k === 'a') keysRef.current.left = false;
         if (e.code === 'ArrowRight' || k === 'd') keysRef.current.right = false;
         if (e.code === 'ArrowUp' || k === 'w') keysRef.current.up = false;
@@ -1192,7 +1267,7 @@ export const C64Monitor: React.FC<C64MonitorProps> = ({
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
     };
-  }, [project.id, project.slug, soundEnabled]);
+  }, [project.id, project.slug, soundEnabled, emuMode]);
 
   useEffect(() => {
     const spriteFile = project.files.find((f) => f.name.includes('sprites'));
@@ -1307,6 +1382,119 @@ export const C64Monitor: React.FC<C64MonitorProps> = ({
       if (!canvas) return;
       const ctx = canvas.getContext('2d');
       if (!ctx) return;
+
+      if (emuMode === 'real') {
+        const emu = emuRef.current;
+        if (emu) {
+          const pulseFire = firePulseRef.current > 0;
+          if (firePulseRef.current > 0) firePulseRef.current -= 1;
+          emu.setInputState({
+            left: keysRef.current.left,
+            right: keysRef.current.right,
+            up: keysRef.current.up,
+            down: keysRef.current.down,
+            fire: keysRef.current.fire || pulseFire,
+            keys: pressedCodesRef.current,
+          });
+          if (running) {
+            emu.runFrame();
+          }
+          if (!emuImgRef.current) {
+            emuImgRef.current = ctx.createImageData(360, 240);
+          }
+          emu.renderFrameToBuffer(emuImgRef.current.data);
+          ctx.putImageData(emuImgRef.current, 0, 0);
+
+          const snap = emu.getSnapshot();
+          const hwSprites = emu.getHardwareSprites();
+
+          if (showHitboxes) {
+            ctx.save();
+            ctx.font = '8px monospace';
+            for (const sp of hwSprites) {
+              if (!sp.enabled) continue;
+              ctx.strokeStyle = sp.slot === 0 ? '#7ee787' : '#ffa657';
+              ctx.lineWidth = 1;
+              ctx.strokeRect(sp.canvasX + 0.5, sp.canvasY + 0.5, sp.width, sp.height);
+              ctx.fillStyle = 'rgba(13, 17, 23, 0.85)';
+              ctx.fillRect(sp.canvasX, Math.max(2, sp.canvasY - 9), 52, 8);
+              ctx.fillStyle = sp.slot === 0 ? '#7ee787' : '#ffa657';
+              ctx.fillText(`S${sp.slot} ${sp.x},${sp.y}`, sp.canvasX + 2, Math.max(9, sp.canvasY - 2));
+            }
+            ctx.fillStyle = 'rgba(13, 17, 23, 0.8)';
+            ctx.fillRect(4, 4, 152, 12);
+            ctx.fillStyle = '#79c0ff';
+            ctx.fillText(
+              `6502 PC:$${snap.pc.toString(16).toUpperCase().padStart(4, '0')} D015:$${snap.sprEnable
+                .toString(16)
+                .toUpperCase()
+                .padStart(2, '0')}`,
+              7,
+              13
+            );
+            ctx.restore();
+          }
+
+          if (crtEnabled) {
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.16)';
+            for (let y = 0; y < 240; y += 2) {
+              ctx.fillRect(0, y, 360, 1);
+            }
+          }
+          if (phosphor === 'green') {
+            ctx.fillStyle = 'rgba(148, 224, 137, 0.12)';
+            ctx.fillRect(0, 0, 360, 240);
+          } else if (phosphor === 'amber') {
+            ctx.fillStyle = 'rgba(255, 176, 0, 0.14)';
+            ctx.fillRect(0, 0, 360, 240);
+          }
+
+          const frameNum = Math.floor(snap.cycles / 19656);
+          if (frameNum % 3 === 0) {
+            const gameStateVal = emu.mem[0x0020] === 0 ? 'TITLE' : 'PLAYING';
+            setMode(gameStateVal);
+            const bcdToInt = (b: number) => ((b >> 4) & 0x0f) * 10 + (b & 0x0f);
+            const liveScore = bcdToInt(emu.mem[0x0023]) * 100 + bcdToInt(emu.mem[0x0022]);
+            const liveLives = emu.mem[0x0024] || 3;
+            setHudStats((prev) => ({
+              score: liveScore,
+              hiScore: Math.max(prev.hiScore, liveScore),
+              lives: liveLives,
+              wave: 1,
+            }));
+            if (onHardwareStateChange) {
+              const s0 = hwSprites[0];
+              onHardwareStateChange({
+                gameState: gameStateVal,
+                rasterLine: snap.rasterLine & 0xff,
+                playerX: s0?.x ?? 152,
+                playerY: s0?.y ?? 196,
+                bulletOn: (snap.sprEnable & 0x04) !== 0,
+                bulletX: hwSprites[2]?.x ?? 0,
+                bulletY: hwSprites[2]?.y ?? 0,
+                score: liveScore,
+                hiScore: liveScore,
+                lives: liveLives,
+                wave: 1,
+                frame: frameNum,
+              });
+            }
+            if (onRealCpuStateChange) {
+              onRealCpuStateChange(snap, emu.mem, hwSprites);
+            }
+          }
+        } else {
+          ctx.fillStyle = '#0d1117';
+          ctx.fillRect(0, 0, 360, 240);
+          ctx.fillStyle = '#f85149';
+          ctx.font = 'bold 11px monospace';
+          ctx.fillText('ERRORE COMPILAZIONE PRG 6502', 20, 108);
+          ctx.fillStyle = '#c9d1d9';
+          ctx.font = '10px monospace';
+          ctx.fillText((emuBuildError ?? 'Verifica il file ASM').slice(0, 44), 20, 128);
+        }
+        return;
+      }
 
       if (project.slug === 'donkey-kong' && dkTitleGrid && dkVisualGrid && dkAttrGrid) {
         const d = dkRef.current;
@@ -3472,6 +3660,18 @@ export const C64Monitor: React.FC<C64MonitorProps> = ({
         }
       }
 
+      if (showHitboxes) {
+        ctx.save();
+        ctx.strokeStyle = '#7ee787';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(Math.round(s.playerX) - 12, Math.round(s.playerY) - 10, 24, 21);
+        if (s.bulletOn) {
+          ctx.strokeStyle = '#ffa657';
+          ctx.strokeRect(Math.round(s.bulletX) - 4, Math.round(s.bulletY) - 6, 8, 12);
+        }
+        ctx.restore();
+      }
+
       if (crtEnabled) {
         ctx.fillStyle = 'rgba(0, 0, 0, 0.16)';
         for (let y = 0; y < 240; y += 2) {
@@ -3507,7 +3707,7 @@ export const C64Monitor: React.FC<C64MonitorProps> = ({
 
     animId = requestAnimationFrame(renderFrame);
     return () => cancelAnimationFrame(animId);
-  }, [project, running, soundEnabled, crtEnabled, phosphor]);
+  }, [project, running, soundEnabled, crtEnabled, phosphor, emuMode, showHitboxes]);
 
   const isAsteroids = project.slug === 'asteroids';
   const isFrog = project.slug === 'frog';
@@ -3544,7 +3744,31 @@ export const C64Monitor: React.FC<C64MonitorProps> = ({
           </span>
         </div>
 
-        <div className="flex items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setEmuMode((m) => (m === 'real' ? 'sim' : 'real'))}
+            title="Alterna esecuzione reale CPU 6502 su .PRG compilato e simulazione rapida"
+            className={`px-2 py-1 rounded border text-[11px] font-mono transition-colors ${
+              emuMode === 'real'
+                ? 'border-[#7ee787] bg-[#162b1f] text-[#7ee787]'
+                : 'border-[#2a3347] bg-[#161b26] text-[#8b949e]'
+            }`}
+          >
+            {emuMode === 'real' ? '6502 Reale' : 'Sim'}
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowHitboxes((v) => !v)}
+            title="Mostra hitbox AABB e coordinate hardware sprite VIC-II"
+            className={`px-2 py-1 rounded border text-[11px] font-mono transition-colors ${
+              showHitboxes
+                ? 'border-[#ffa657] bg-[#2c2116] text-[#ffa657]'
+                : 'border-[#2a3347] bg-[#161b26] text-[#8b949e]'
+            }`}
+          >
+            Hitbox
+          </button>
           <button
             type="button"
             onClick={() => setCrtEnabled((v) => !v)}
@@ -3669,7 +3893,7 @@ export const C64Monitor: React.FC<C64MonitorProps> = ({
           >
             {isAsteroids ? 'Ruota → (P)' : isF1 ? (f1State.mode === 'RACE_ACTIVE' ? 'Sterza → (D)' : '→ Sel (D)') : 'Destra (D / →)'}
           </button>
-          {(isFrog || isF1 || isDk) && (
+          {(isFrog || isF1 || isDk || emuMode === 'real') && (
             <>
               <button
                 type="button"

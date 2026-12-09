@@ -5,17 +5,23 @@ import {
   CheckCircle2,
   Copy,
   Download,
+  Layers,
   Play,
+  Sparkles,
   Volume2,
   Wand2,
 } from 'lucide-react';
 import { C64_PALETTE, GameProject, SI_SPRITES_RAW } from '../data/c64Catalog';
+import { LEGO_TEMPLATES, promptToLegoManifest } from '../data/legoRegistry';
 import {
   downloadTextFile,
-  generateProjectFromWizard,
   parseSpritesFromAsm,
   WizardProjectConfig,
 } from '../utils/c64Utils';
+import {
+  generateProjectFromManifest,
+  wizardConfigToManifest,
+} from '../utils/legoCodegen';
 import { playSidPresetSfx } from '../utils/sidAudio';
 
 interface WizardViewProps {
@@ -62,7 +68,13 @@ export const WizardView: React.FC<WizardViewProps> = ({ onCreateProject }) => {
     spritePixels: parsedDefaults[0]?.pixels ?? [],
   });
 
-  const generatedPreview = useMemo(() => generateProjectFromWizard(config), [config]);
+  const [promptText, setPromptText] = useState(
+    'Un gioco sparatutto veloce stile galassia con navicella verde e ondate nemiche'
+  );
+  const generatedPreview = useMemo(
+    () => generateProjectFromManifest(wizardConfigToManifest(config), undefined, config.spritePixels),
+    [config]
+  );
   const [previewFileIdx, setPreviewFileIdx] = useState(0);
 
   // --- State Wizard 2: Migrazione ---
@@ -230,6 +242,80 @@ ${clean}_update:
           <section className="lg:col-span-8 rounded-lg border border-[#2a3347] bg-[#161b26] p-6 flex flex-col justify-between gap-6">
             {step === 1 && (
               <div className="space-y-5">
+                {/* Galleria Template Lego & Generatore Prompt-to-Game */}
+                <div className="p-4 rounded-lg border border-[#2a3347] bg-[#0d1117] space-y-4">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <Layers className="w-4 h-4 text-[#4f6df5]" />
+                      <span className="text-xs font-semibold text-white">
+                        Avvio Rapido Lego: Template Pronti & Prompt-to-Game
+                      </span>
+                    </div>
+                    <span className="text-[11px] font-mono text-[#7ee787]">
+                      Genera project.json + ASM
+                    </span>
+                  </div>
+
+                  {/* Prompt-to-Lego natural language generator */}
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    <input
+                      type="text"
+                      value={promptText}
+                      onChange={(e) => setPromptText(e.target.value)}
+                      placeholder="Descrivi il gioco (es. 'ping pong contro cpu', 'rana 3 corsie veloci' o 'platformer')"
+                      className="flex-1 px-3 py-2 rounded border border-[#2a3347] bg-[#161b26] text-xs text-white focus:outline-none focus:border-[#4f6df5]"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const manifest = promptToLegoManifest(promptText);
+                        onCreateProject(generateProjectFromManifest(manifest));
+                      }}
+                      className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded bg-[#4f6df5] hover:bg-[#627df8] text-xs font-semibold text-white whitespace-nowrap shrink-0"
+                    >
+                      <Sparkles className="w-3.5 h-3.5" />
+                      Genera da Prompt
+                    </button>
+                  </div>
+
+                  {/* Template Gallery */}
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                    {LEGO_TEMPLATES.map((tpl) => (
+                      <div
+                        key={tpl.id}
+                        className="p-3 rounded-lg border border-[#242c3d] bg-[#161b26] flex flex-col justify-between gap-2.5"
+                      >
+                        <div className="space-y-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-semibold text-white">{tpl.title}</span>
+                            <button
+                              type="button"
+                              onClick={() => onCreateProject(generateProjectFromManifest(tpl.defaultManifest))}
+                              className="px-2.5 py-1 rounded bg-[#232d42] hover:bg-[#4f6df5] text-[11px] font-medium text-white whitespace-nowrap shrink-0 transition-colors"
+                            >
+                              Usa Template
+                            </button>
+                          </div>
+                          <p className="text-[11px] text-[#8b949e] leading-snug">{tpl.description}</p>
+                        </div>
+                        <div className="space-y-1 pt-1 border-t border-[#242c3d]">
+                          <div className="flex flex-wrap gap-1">
+                            {tpl.engineModules.slice(0, 4).map((m) => (
+                              <span
+                                key={m}
+                                className="px-1.5 py-0.5 rounded bg-[#0d1117] border border-[#2a3347] text-[10px] font-mono text-[#79c0ff]"
+                              >
+                                {m}
+                              </span>
+                            ))}
+                          </div>
+                          <p className="text-[10.5px] text-[#8b949e] leading-snug">{tpl.knowledgeSummary}</p>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
                 <div>
                   <h3 className="text-lg font-semibold text-white">Passo 1 · Identità e Convenzione del Monorepo</h3>
                   <p className="text-sm text-[#8b949e] mt-1">

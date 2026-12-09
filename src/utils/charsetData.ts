@@ -135,6 +135,63 @@ export function mergeDonkeyKongCharset(current: CharTile[]): CharTile[] {
   return Array.from(byId.values()).sort((a, b) => a.id - b.id);
 }
 
+export const PONG_GLYPH_BYTES: Record<number, number[]> = {
+  0x40: [0x00, 0x7f, 0xff, 0xe0, 0xc7, 0xc7, 0xc0, 0xc0], // Angolo Tavolo Sup-Sx
+  0x41: [0x00, 0xff, 0xff, 0x00, 0xff, 0x00, 0x00, 0x00], // Sponda Superiore Bevel
+  0x42: [0x00, 0xfe, 0xff, 0x07, 0xe3, 0xe3, 0x03, 0x03], // Angolo Tavolo Sup-Dx
+  0x43: [0xc0, 0xc0, 0xc0, 0x00, 0x00, 0xc0, 0xc0, 0xc0], // Linea Fondo Sx Tratteggiata
+  0x44: [0x03, 0x03, 0x03, 0x00, 0x00, 0x03, 0x03, 0x03], // Linea Fondo Dx Tratteggiata
+  0x45: [0xc0, 0xc0, 0xc7, 0xc7, 0xe0, 0xff, 0x7f, 0x00], // Angolo Tavolo Inf-Sx
+  0x46: [0x00, 0x00, 0x00, 0xff, 0x00, 0xff, 0xff, 0x00], // Sponda Inferiore Bevel
+  0x47: [0x03, 0x03, 0xe3, 0xe3, 0x07, 0xff, 0xfe, 0x00], // Angolo Tavolo Inf-Dx
+  0x48: [0x18, 0x18, 0x18, 0x00, 0x18, 0x18, 0x18, 0x00], // Rete Centrale Ping Pong
+  0x49: [0x18, 0xff, 0xff, 0x18, 0xff, 0x18, 0x18, 0x18], // Palo Rete / Incrocio Sponda
+  0x4a: [0x00, 0x00, 0x00, 0x18, 0x18, 0x00, 0x00, 0x00], // Segno Campo Centrale
+  0x4b: [0x18, 0x7e, 0x7e, 0x3c, 0x18, 0x18, 0x3c, 0x00], // Trofeo / Coppa Scoreboard
+  0x4c: [0x00, 0x00, 0x00, 0x00, 0x18, 0x3c, 0x18, 0x00], // Diamante Tavolo
+  0x4d: [0xff, 0xff, 0x00, 0x00, 0x00, 0x00, 0xff, 0xff], // Doppio Bordo Header
+};
+
+const PONG_GLYPH_LABELS: Record<number, string> = {
+  0x40: 'Tavolo Angolo Sup-Sx',
+  0x41: 'Tavolo Sponda Sup',
+  0x42: 'Tavolo Angolo Sup-Dx',
+  0x43: 'Linea Fondo Sx',
+  0x44: 'Linea Fondo Dx',
+  0x45: 'Tavolo Angolo Inf-Sx',
+  0x46: 'Tavolo Sponda Inf',
+  0x47: 'Tavolo Angolo Inf-Dx',
+  0x48: 'Rete Centrale',
+  0x49: 'Palo Rete',
+  0x4a: 'Punto Servizio',
+  0x4b: 'Trofeo Match',
+  0x4c: 'Diamante Campo',
+  0x4d: 'Bordo Scoreboard',
+};
+
+export const PONG_GLYPH_TILES: CharTile[] = Object.entries(PONG_GLYPH_BYTES)
+  .map(([idStr, bytes]) => {
+    const id = Number(idStr);
+    return {
+      id,
+      label: PONG_GLYPH_LABELS[id] ?? `Pong $${id.toString(16).toUpperCase()}`,
+      category: 'grafica' as const,
+      pixels: bytesToGrid(bytes),
+    };
+  })
+  .sort((a, b) => a.id - b.id);
+
+export function mergePongCharset(current: CharTile[]): CharTile[] {
+  const byId = new Map<number, CharTile>(current.map((t) => [t.id, t]));
+  for (const tile of PONG_GLYPH_TILES) {
+    byId.set(tile.id, {
+      ...tile,
+      pixels: tile.pixels.map((r) => [...r]),
+    });
+  }
+  return Array.from(byId.values()).sort((a, b) => a.id - b.id);
+}
+
 export function createInitialCharset(): CharTile[] {
   return BASE_GLYPHS.map((g) => ({
     id: g.id,
@@ -149,6 +206,7 @@ export function createInitialCharsetForProject(slug: string): CharTile[] {
   const base = createInitialCharset();
   if (slug === 'frog') return mergeFrogCharset(base);
   if (slug === 'donkey-kong') return mergeDonkeyKongCharset(base);
+  if (slug === 'ping-pong') return mergePongCharset(base);
   return base;
 }
 

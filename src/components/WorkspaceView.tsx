@@ -12,7 +12,9 @@ import {
   FolderOpen,
   HardDrive,
   Info,
+  Layers,
   RotateCcw,
+  Sliders,
   Sparkles,
 } from 'lucide-react';
 import {
@@ -23,16 +25,36 @@ import {
   GameProject,
   VirtualFile,
 } from '../data/c64Catalog';
+import {
+  LEGO_COMPONENT_CATALOG,
+  LegoComponentInstance,
+  LegoComponentType,
+  LegoProjectManifest,
+  LegoRule,
+  cloneLegoManifest,
+} from '../data/legoRegistry';
 import { assembleProject, downloadBinaryFile } from '../utils/acmeAssembler';
+import { EmulatorSnapshot } from '../utils/c64Emulator';
 import { analyzeProjectAsm, downloadTextFile } from '../utils/c64Utils';
 import { buildD64DiskImage } from '../utils/d64Builder';
+import {
+  generateProjectFromManifest,
+  inferLegoManifestFromProject,
+  parseLegoManifest,
+} from '../utils/legoCodegen';
 import { C64Monitor, LiveHardwareState } from './C64Monitor';
+import {
+  LegoCenterViewport,
+  LegoInspectorPanel,
+  LegoPaletteSidebar,
+} from './LegoStudioPanels';
 
 interface WorkspaceViewProps {
   projects: GameProject[];
   activeProjectId: string;
   onSelectProject: (id: string) => void;
   onUpdateFileContent: (projectId: string, fileId: string, newContent: string) => void;
+  onUpdateProject?: (updatedProject: GameProject) => void;
   onResetProject: (projectId: string) => void;
   onOpenWizard: () => void;
 }
@@ -58,6 +80,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
   activeProjectId,
   onSelectProject,
   onUpdateFileContent,
+  onUpdateProject,
   onResetProject,
   onOpenWizard,
 }) => {
@@ -67,9 +90,22 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
     [activeProject]
   );
 
+  const parsedManifest = useMemo(() => parseLegoManifest(activeProject), [activeProject]);
+  const [studioMode, setStudioMode] = useState<'lego' | 'code'>(() =>
+    parseLegoManifest(activeProject) ? 'lego' : 'code'
+  );
+  const [draftManifest, setDraftManifest] = useState<LegoProjectManifest | null>(parsedManifest);
+  const [selectedCompId, setSelectedCompId] = useState<string | null>(
+    parsedManifest?.components[0]?.id ?? null
+  );
+  const [realCpuSnap, setRealCpuSnap] = useState<EmulatorSnapshot | null>(null);
+  const [realRamCopy, setRealRamCopy] = useState<Uint8Array | null>(null);
+
   const [selectedFileId, setSelectedFileId] = useState<string>(activeProject.files[0]?.id ?? ENGINE_FILES[0].id);
   const [editorMode, setEditorMode] = useState<'highlight' | 'edit'>('highlight');
-  const [inspectorTab, setInspectorTab] = useState<'hardware' | 'debugger' | 'build'>('hardware');
+  const [inspectorTab, setInspectorTab] = useState<'lego' | 'hardware' | 'debugger' | 'build'>(
+    parsedManifest ? 'lego' : 'hardware'
+  );
   const [dumpRegion, setDumpRegion] = useState<'zp-engine' | 'zp-game' | 'engine-ram' | 'mux' | 'prg'>('zp-game');
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [monitorExpanded, setMonitorExpanded] = useState(false);
@@ -95,7 +131,95 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
     if (activeProject.files.length > 0) {
       setSelectedFileId(activeProject.files[0].id);
     }
+    const m = parseLegoManifest(activeProject);
+    setDraftManifest(m);
+    setStudioMode(m ? 'lego' : 'code');
+    setInspectorTab(m ? 'lego' : 'hardware');
+    setSelectedCompId(m?.components[0]?.id ?? null);
+    setRealCpuSnap(null);
+    setRealRamCopy(null);
   }, [activeProject.id]);
+
+  React.useEffect(() => {
+    setDraftManifest(parsedManifest);
+  }, [parsedManifest]);
+
+  const commitManifest = (next: LegoProjectManifest) => {
+    setDraftManifest(next);
+    if (!onUpdateProject) return;
+    const regenerated = generateProjectFromManifest(next, activeProject);
+    onUpdateProject(regenerated);
+  };
+
+  const handleEnableLegoOnProject = () => {
+    const inferred = inferLegoManifestFromProject(activeProject);
+    commitManifest(inferred);
+    setStudioMode('lego');
+    setInspectorTab('lego');
+    setSelectedCompId(inferred.components[0]?.id ?? null);
+  };
+
+  const handleAddLegoComponent = (type: LegoComponentType) => {
+    if (!draftManifest) return;
+    const meta = LEGO_COMPONENT_CATALOG[type];
+    const usedSlots = new Set(draftManifest.components.map((c) => c.spriteSlot));
+    let nextSlot = meta.defaultSpriteSlot;
+    while (usedSlots.has(nextSlot) && nextSlot < 7) nextSlot++;
+    const nextComp: LegoComponentInstance = {
+      id: `${type.toLowerCase()}_${Date.now().toString(36).slice(-4)}`,
+      type,
+      label: meta.name,
+      x: type === 'ScoreHUD' ? 32 : 148 + ((draftManifest.components.length * 16) % 80),
+      y: type === 'ScoreHUD' ? 52 : 120 + ((draftManifest.components.length * 16) % 64),
+      color: meta.defaultColor,
+      spriteSlot: nextSlot,
+      params: { ...meta.defaultParams },
+    };
+    const next = cloneLegoManifest(draftManifest);
+    next.components.push(nextComp);
+    setSelectedCompId(nextComp.id);
+    setInspectorTab('lego');
+    commitManifest(next);
+  };
+
+  const handleMoveComp = (id: string, x: number, y: number, commit: boolean) => {
+    if (!draftManifest) return;
+    const next = {
+      ...draftManifest,
+      components: draftManifest.components.map((c) => (c.id === id ? { ...c, x, y } : c)),
+    };
+    if (commit) commitManifest(next);
+    else setDraftManifest(next);
+  };
+
+  const handleUpdateComp = (updated: LegoComponentInstance) => {
+    if (!draftManifest) return;
+    const next = {
+      ...draftManifest,
+      components: draftManifest.components.map((c) => (c.id === updated.id ? updated : c)),
+    };
+    commitManifest(next);
+  };
+
+  const handleDeleteComp = (id: string) => {
+    if (!draftManifest) return;
+    const next = {
+      ...draftManifest,
+      components: draftManifest.components.filter((c) => c.id !== id),
+    };
+    setSelectedCompId(next.components[0]?.id ?? null);
+    commitManifest(next);
+  };
+
+  const handleUpdateRules = (rules: LegoRule[]) => {
+    if (!draftManifest) return;
+    commitManifest({ ...draftManifest, rules });
+  };
+
+  const handleUpdateScreen = (screen: LegoProjectManifest['screen']) => {
+    if (!draftManifest) return;
+    commitManifest({ ...draftManifest, screen });
+  };
 
   const diagnostics = useMemo(() => analyzeProjectAsm(activeProject), [activeProject]);
   const assembly = useMemo(() => assembleProject(activeProject, ENGINE_FILES), [activeProject]);
@@ -108,6 +232,9 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
     const scoreHiBcd = parseInt((Math.floor(hwState.score / 100) % 100).toString().padStart(2, '0'), 16) || 0;
 
     const readLiveByte = (addr: number): number => {
+      if (realRamCopy && addr >= 0 && addr < realRamCopy.length) {
+        return realRamCopy[addr];
+      }
       if (activeProject.slug === 'frog') {
         const fu = Math.max(0, Math.min(11, Math.round((hwState.playerY - 8) / 16)));
         if (addr === 0x0020) return hwState.gameState === 'TITLE' ? 0 : hwState.gameState === 'PLAYING' ? 1 : 3;
@@ -227,15 +354,18 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
       rows.push({ addr: `$${hex4(base)}`, bytes, ascii });
     }
     return rows;
-  }, [dumpRegion, hwState, activeProject, assembly]);
+  }, [dumpRegion, hwState, activeProject, assembly, realRamCopy]);
 
   const livePc = useMemo(() => {
+    if (realCpuSnap) {
+      return realCpuSnap.pc.toString(16).toUpperCase().padStart(4, '0');
+    }
     const loopAddr =
       assembly.symbols[`${activeProject.prefix}_main_loop`] ??
       assembly.symbols[`${activeProject.prefix}_entry`] ??
       0x0810;
     return ((loopAddr + (hwState.frame % 9)) & 0xffff).toString(16).toUpperCase().padStart(4, '0');
-  }, [assembly.symbols, activeProject.prefix, hwState.frame]);
+  }, [assembly.symbols, activeProject.prefix, hwState.frame, realCpuSnap]);
 
   const frameProfile = useMemo(() => {
     const baseCycles =
@@ -314,10 +444,46 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
               </option>
             ))}
           </select>
+
+          {/* Toggle Builder Lego (3 Pannelli) vs Codice ASM */}
+          <div className="grid grid-cols-2 gap-1 p-0.5 rounded border border-[#2a3347] bg-[#0d1117]">
+            <button
+              type="button"
+              onClick={() => setStudioMode('lego')}
+              className={`flex items-center justify-center gap-1 py-1 rounded text-[11px] font-medium transition-colors ${
+                studioMode === 'lego' ? 'bg-[#4f6df5] text-white' : 'text-[#8b949e] hover:text-white'
+              }`}
+            >
+              <Layers className="w-3 h-3" />
+              Builder Lego
+            </button>
+            <button
+              type="button"
+              onClick={() => setStudioMode('code')}
+              className={`flex items-center justify-center gap-1 py-1 rounded text-[11px] font-medium transition-colors ${
+                studioMode === 'code' ? 'bg-[#232d42] text-white' : 'text-[#8b949e] hover:text-white'
+              }`}
+            >
+              <Code2 className="w-3 h-3" />
+              Codice ASM
+            </button>
+          </div>
         </div>
 
-        <div className="flex-1 overflow-y-auto p-2 space-y-4">
-          {/* Game files */}
+        {studioMode === 'lego' && draftManifest ? (
+          <LegoPaletteSidebar
+            manifest={draftManifest}
+            activeProject={activeProject}
+            selectedCompId={selectedCompId}
+            onSelectComp={(id) => {
+              setSelectedCompId(id);
+              setInspectorTab('lego');
+            }}
+            onAddComponent={handleAddLegoComponent}
+          />
+        ) : (
+          <div className="flex-1 overflow-y-auto p-2 space-y-4">
+            {/* Game files */}
           <div>
             <div className="px-2 py-1 text-xs font-semibold text-[#ffa657] flex items-center gap-1.5">
               <FolderOpen className="w-3.5 h-3.5" />
@@ -416,11 +582,60 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
               ))}
             </div>
           </div>
-        </div>
+          </div>
+        )}
       </aside>
 
-      {/* Center Pane: Code Editor */}
-      {!monitorExpanded && (
+      {/* Center Pane: 3-Panel Lego Viewport OR Code Editor */}
+      {!monitorExpanded && studioMode === 'lego' && (
+        <section className="lg:col-span-5 xl:col-span-6 rounded-lg border border-[#2a3347] bg-[#111622] flex flex-col overflow-hidden">
+          {draftManifest ? (
+            <LegoCenterViewport
+              manifest={draftManifest}
+              activeProject={activeProject}
+              selectedCompId={selectedCompId}
+              onSelectComp={(id) => {
+                setSelectedCompId(id);
+                setInspectorTab('lego');
+              }}
+              onMoveComp={handleMoveComp}
+              onUpdateRules={handleUpdateRules}
+            />
+          ) : (
+            <div className="flex-1 flex flex-col items-center justify-center p-8 text-center gap-4">
+              <Layers className="w-10 h-10 text-[#4f6df5]" />
+              <div className="max-w-md space-y-1.5">
+                <h3 className="text-sm font-semibold text-white">
+                  Progetto Assembly Manuale ({activeProject.title})
+                </h3>
+                <p className="text-xs text-[#8b949e] leading-relaxed">
+                  Questo progetto usa sorgenti Assembly scritti a mano e non ha ancora un manifest{' '}
+                  <code className="text-[#ffa657]">project.json</code>. Puoi convertirlo in un gioco modulare
+                  Lego o creare un nuovo progetto dalla Galleria Template.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleEnableLegoOnProject}
+                  className="px-4 py-2 rounded-lg bg-[#4f6df5] hover:bg-[#627df8] text-xs font-semibold text-white"
+                >
+                  Attiva Builder Lego su questo progetto
+                </button>
+                <button
+                  type="button"
+                  onClick={onOpenWizard}
+                  className="px-4 py-2 rounded-lg border border-[#2a3347] bg-[#161b26] hover:border-[#4f6df5] text-xs font-medium text-white"
+                >
+                  Apri Galleria Template
+                </button>
+              </div>
+            </div>
+          )}
+        </section>
+      )}
+
+      {!monitorExpanded && studioMode === 'code' && (
       <section className="lg:col-span-5 xl:col-span-6 rounded-lg border border-[#2a3347] bg-[#111622] flex flex-col overflow-hidden">
         <div className="px-4 py-2.5 border-b border-[#2a3347] bg-[#161b26] flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-3 min-w-0">
@@ -526,6 +741,10 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
         <C64Monitor
           project={activeProject}
           onHardwareStateChange={setHwState}
+          onRealCpuStateChange={(snap, mem) => {
+            setRealCpuSnap(snap);
+            setRealRamCopy(mem.slice(0, 0x1000));
+          }}
           expanded={monitorExpanded}
           onToggleExpand={() => setMonitorExpanded((v) => !v)}
         />
@@ -585,6 +804,20 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
           </div>
 
           <div className="flex items-center gap-1 p-1 rounded bg-[#0d1117] border border-[#2a3347]">
+            {draftManifest && (
+              <button
+                type="button"
+                onClick={() => setInspectorTab('lego')}
+                className={`flex-1 py-1.5 px-2 rounded text-xs font-medium transition-colors whitespace-nowrap shrink-0 inline-flex items-center justify-center gap-1 ${
+                  inspectorTab === 'lego'
+                    ? 'bg-[#232d42] text-white'
+                    : 'text-[#8b949e] hover:text-white'
+                }`}
+              >
+                <Sliders className="w-3 h-3" />
+                Inspector
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setInspectorTab('hardware')}
@@ -605,7 +838,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                   : 'text-[#8b949e] hover:text-white'
               }`}
             >
-              Debugger 6502
+              6502
             </button>
             <button
               type="button"
@@ -619,6 +852,18 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
               ACME ({diagnostics.length})
             </button>
           </div>
+
+          {inspectorTab === 'lego' && draftManifest && (
+            <LegoInspectorPanel
+              manifest={draftManifest}
+              selectedComp={
+                draftManifest.components.find((c) => c.id === selectedCompId) ?? null
+              }
+              onUpdateComp={handleUpdateComp}
+              onDeleteComp={handleDeleteComp}
+              onUpdateScreen={handleUpdateScreen}
+            />
+          )}
 
           {inspectorTab === 'hardware' && (
             <div className="space-y-3 text-xs">
@@ -664,10 +909,10 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
               <div className="grid grid-cols-5 gap-1.5 font-mono tabular-nums">
                 {[
                   { reg: 'PC', val: `$${livePc}`, cls: 'text-[#ffa657]' },
-                  { reg: 'A', val: `$${(hwState.playerX & 0xff).toString(16).toUpperCase().padStart(2, '0')}`, cls: 'text-[#79c0ff]' },
-                  { reg: 'X', val: `$${(hwState.frame & 0x07).toString(16).toUpperCase().padStart(2, '0')}`, cls: 'text-[#7ee787]' },
-                  { reg: 'Y', val: `$${(hwState.playerY & 0xff).toString(16).toUpperCase().padStart(2, '0')}`, cls: 'text-[#d2a8ff]' },
-                  { reg: 'SP', val: '$FD', cls: 'text-[#e6edf3]' },
+                  { reg: 'A', val: `$${((realCpuSnap ? realCpuSnap.a : hwState.playerX) & 0xff).toString(16).toUpperCase().padStart(2, '0')}`, cls: 'text-[#79c0ff]' },
+                  { reg: 'X', val: `$${((realCpuSnap ? realCpuSnap.x : hwState.frame) & 0xff).toString(16).toUpperCase().padStart(2, '0')}`, cls: 'text-[#7ee787]' },
+                  { reg: 'Y', val: `$${((realCpuSnap ? realCpuSnap.y : hwState.playerY) & 0xff).toString(16).toUpperCase().padStart(2, '0')}`, cls: 'text-[#d2a8ff]' },
+                  { reg: 'SP', val: `$${(realCpuSnap ? realCpuSnap.sp : 0xfd).toString(16).toUpperCase().padStart(2, '0')}`, cls: 'text-[#e6edf3]' },
                 ].map((r) => (
                   <div key={r.reg} className="p-1.5 rounded bg-[#0d1117] border border-[#242c3d] text-center">
                     <div className="text-[10px] text-[#8b949e]">{r.reg}</div>
@@ -678,10 +923,14 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
 
               <div className="flex items-center justify-between px-2.5 py-1.5 rounded bg-[#0d1117] border border-[#242c3d] font-mono text-[11px] tabular-nums">
                 <span className="text-[#8b949e] flex items-center gap-1">
-                  <Cpu className="w-3 h-3 text-[#7ee787]" /> Flags NV-BDIZC
+                  <Cpu className="w-3 h-3 text-[#7ee787]" /> Flags NV-BDIZC {realCpuSnap ? '(CPU Reale)' : ''}
                 </span>
                 <span className="text-[#e6edf3]">
-                  {hwState.gameState === 'TITLE' ? '0 0 1 0 0 1 1 0' : '0 0 1 0 0 0 0 1'}
+                  {realCpuSnap
+                    ? [7, 6, 5, 4, 3, 2, 1, 0].map((b) => (realCpuSnap.p >> b) & 1).join(' ')
+                    : hwState.gameState === 'TITLE'
+                    ? '0 0 1 0 0 1 1 0'
+                    : '0 0 1 0 0 0 0 1'}
                 </span>
               </div>
 

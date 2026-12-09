@@ -12,6 +12,7 @@ import {
   FlipVertical,
   Plus,
   Save,
+  Upload,
 } from 'lucide-react';
 import { C64_PALETTE, GameProject } from '../data/c64Catalog';
 import {
@@ -21,6 +22,7 @@ import {
   charGridToAcmeBytes,
 } from '../utils/charsetData';
 import { downloadTextFile } from '../utils/c64Utils';
+import { convertPngToC64CharTile } from '../utils/pngToC64';
 
 interface CharsetEditorViewProps {
   charset: CharTile[];
@@ -56,6 +58,20 @@ export const CharsetEditorView: React.FC<CharsetEditorViewProps> = ({
   const [isDrawing, setIsDrawing] = useState<number | null>(null);
   const [copied, setCopied] = useState(false);
   const [savedNotice, setSavedNotice] = useState(false);
+  const [pngWarning, setPngWarning] = useState<string | null>(null);
+
+  const handleImportCharPng = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !selectedChar) return;
+    try {
+      const res = await convertPngToC64CharTile(file);
+      onUpdateChar(selectedChar.id, res.pixels);
+      setPngWarning(res.warning);
+    } catch {
+      setPngWarning('Impossibile leggere il file PNG per il carattere 8x8.');
+    }
+  };
 
   useEffect(() => {
     if (activeProject.slug === 'frog') {
@@ -280,6 +296,16 @@ ${activeProject.prefix}_custom_tiles:
               Ripristina Tile Donkey Kong
             </button>
           )}
+          <label className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#2a3347] bg-[#161b26] text-xs font-medium text-[#7ee787] hover:border-[#4f6df5] cursor-pointer transition-colors whitespace-nowrap shrink-0">
+            <Upload className="w-3.5 h-3.5" />
+            Importa PNG (8×8)
+            <input
+              type="file"
+              accept="image/png,image/*"
+              onChange={handleImportCharPng}
+              className="hidden"
+            />
+          </label>
           <button
             type="button"
             onClick={handleAddCustomChar}
@@ -298,6 +324,19 @@ ${activeProject.prefix}_custom_tiles:
           </button>
         </div>
       </div>
+
+      {pngWarning && (
+        <div className="p-3 rounded-lg border border-[#d29922]/50 bg-[#2a2112] text-xs text-[#f2cc60] flex items-center justify-between gap-2">
+          <span>{pngWarning}</span>
+          <button
+            type="button"
+            onClick={() => setPngWarning(null)}
+            className="text-[11px] underline text-white shrink-0"
+          >
+            Chiudi
+          </button>
+        </div>
+      )}
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* Left: Character Browser */}

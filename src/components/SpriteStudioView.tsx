@@ -14,6 +14,7 @@ import {
   Plus,
   RotateCcw,
   Save,
+  Upload,
 } from 'lucide-react';
 import { C64_PALETTE, GameProject } from '../data/c64Catalog';
 import {
@@ -23,6 +24,7 @@ import {
   spriteGridToAcmeAsm,
   spriteGridToAcmeMulticolorAsm,
 } from '../utils/c64Utils';
+import { convertPngToC64Sprite } from '../utils/pngToC64';
 
 interface SpriteStudioViewProps {
   activeProject: GameProject;
@@ -171,6 +173,32 @@ export const SpriteStudioView: React.FC<SpriteStudioViewProps> = ({
   const [showGuide, setShowGuide] = useState(true);
   const [copied, setCopied] = useState<string | null>(null);
   const [savedNotice, setSavedNotice] = useState(false);
+  const [pngWarning, setPngWarning] = useState<string | null>(null);
+
+  const handleImportPng = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const res = await convertPngToC64Sprite(file, multicolorMode ? 'multicolor' : 'hires');
+      if (res.mode === 'multicolor') {
+        const expanded = res.pixels.map((row) => {
+          const outRow: number[] = [];
+          for (const bp of row) {
+            outRow.push((bp >> 1) & 1, bp & 1);
+          }
+          return outRow;
+        });
+        setPixels(expanded);
+      } else {
+        setPixels(res.pixels);
+      }
+      setColorId(res.primaryColor);
+      setPngWarning(res.warning);
+    } catch {
+      setPngWarning('Impossibile decodificare il file PNG selezionato.');
+    }
+  };
 
   useEffect(() => {
     const first = parsedSprites[0];
@@ -399,6 +427,16 @@ export const SpriteStudioView: React.FC<SpriteStudioViewProps> = ({
             <BookOpen className="w-3.5 h-3.5" />
             {showGuide ? 'Nascondi Guida' : 'Come Creare Sprite'}
           </button>
+          <label className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#2a3347] bg-[#161b26] text-xs font-medium text-[#7ee787] hover:border-[#4f6df5] cursor-pointer transition-colors whitespace-nowrap shrink-0">
+            <Upload className="w-3.5 h-3.5" />
+            Importa PNG
+            <input
+              type="file"
+              accept="image/png,image/*"
+              onChange={handleImportPng}
+              className="hidden"
+            />
+          </label>
           <button
             type="button"
             onClick={() => handleNewSprite()}
@@ -417,6 +455,19 @@ export const SpriteStudioView: React.FC<SpriteStudioViewProps> = ({
           </button>
         </div>
       </div>
+
+      {pngWarning && (
+        <div className="p-3 rounded-lg border border-[#d29922]/50 bg-[#2a2112] text-xs text-[#f2cc60] flex items-center justify-between gap-2">
+          <span>{pngWarning}</span>
+          <button
+            type="button"
+            onClick={() => setPngWarning(null)}
+            className="text-[11px] underline text-white shrink-0"
+          >
+            Chiudi
+          </button>
+        </div>
+      )}
 
       {/* Step-by-step Sprite Guide */}
       {showGuide && (
