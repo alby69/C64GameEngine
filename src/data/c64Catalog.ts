@@ -15,6 +15,8 @@ import tileCollisionExtAsm from '../../engine/tile_collision_ext.asm?raw';
 import objectPoolAsm from '../../engine/object_pool.asm?raw';
 import platformerPhysicsAsm from '../../engine/platformer_physics.asm?raw';
 import platformerPlayerAsm from '../../engine/platformer_player.asm?raw';
+import engineApiInc from '../../engine/engine_api.inc?raw';
+import c64AssertInc from '../../engine/c64assert.inc?raw';
 
 import siConfig from '../../games/space-invaders/si_config.inc?raw';
 import siMain from '../../games/space-invaders/si_main.asm?raw';
@@ -135,6 +137,8 @@ export const ENGINE_FILES: VirtualFile[] = [
   { id: 'eng-pool', path: 'engine/object_pool.asm', name: 'object_pool.asm', folder: 'engine', readOnly: true, content: objectPoolAsm },
   { id: 'eng-pphys', path: 'engine/platformer_physics.asm', name: 'platformer_physics.asm', folder: 'engine', readOnly: true, content: platformerPhysicsAsm },
   { id: 'eng-pply', path: 'engine/platformer_player.asm', name: 'platformer_player.asm', folder: 'engine', readOnly: true, content: platformerPlayerAsm },
+  { id: 'eng-api', path: 'engine/engine_api.inc', name: 'engine_api.inc', folder: 'engine', readOnly: true, content: engineApiInc },
+  { id: 'eng-assert', path: 'engine/c64assert.inc', name: 'c64assert.inc', folder: 'engine', readOnly: true, content: c64AssertInc },
 ];
 
 export const DOC_FILES: VirtualFile[] = [
