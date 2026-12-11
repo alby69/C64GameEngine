@@ -4,38 +4,38 @@
 
 f1_title_screen:
     !scr "========================================"
-    !scr "       FORMULA 1 2026 GRAND PRIX        "
+    !scr "       formula 1 2026 grand prix        "
     !scr "========================================"
-    !scr "  CHALLENGE THE 24 CIRCUITS OF 2026     "
-    !scr "  11 TEAMS - 22 DRIVERS - TURBO BOOST   "
+    !scr "  challenge the 24 circuits of 2026     "
+    !scr "  11 teams - 22 drivers - turbo boost   "
     !scr "                                        "
-    !scr "  W / A / S / D : STEER & ACCELERATE    "
-    !scr "  SPACE         : OVERSPEED BOOST       "
+    !scr "  w / a / s / d : steer & accelerate    "
+    !scr "  space         : overspeed boost       "
     !scr "                                        "
-    !scr "      PRESS FIRE OR SPACE TO START      "
+    !scr "      press fire or space to start      "
     !byte 0
 
 f1_menu_screen:
     !scr "========================================"
-    !scr "         SELECT CIRCUIT & TEAM          "
+    !scr "         select circuit & team          "
     !scr "========================================"
-    !scr "  UP/DOWN  : SELECT CIRCUIT (1-24)      "
-    !scr "  LEFT/RT  : SELECT TEAM (1-11)         "
+    !scr "  up/down  : select circuit (1-24)      "
+    !scr "  left/rt  : select team (1-11)         "
     !scr "                                        "
-    !scr "  CURRENT CIRCUIT:                      "
-    !scr "  CURRENT TEAM   : SCUDERIA FERRARI     "
+    !scr "  current circuit:                      "
+    !scr "  current team   : scuderia ferrari     "
     !scr "                                        "
-    !scr "      PRESS FIRE OR SPACE TO RACE       "
+    !scr "      press fire or space to race       "
     !byte 0
 
 f1_gameover_screen:
     !scr "========================================"
-    !scr "             RACE FINISHED              "
+    !scr "             race finished              "
     !scr "========================================"
-    !scr "         FINAL POSITION: 01 / 22        "
-    !scr "         BEST LAP TIME:  1:18.42        "
+    !scr "         final position: 01 / 22        "
+    !scr "         best lap time:  1:18.42        "
     !scr "                                        "
     !scr "                                        "
-    !scr "      PRESS FIRE TO RETURN TO TITLE     "
+    !scr "      press fire to return to title     "
     !byte 0
 

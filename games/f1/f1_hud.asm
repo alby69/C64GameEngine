@@ -17,5 +17,5 @@ f1_fix_tcol:
     rts
 
 f1_hud_str1:
-    !scr "LAP:01/03 POS:01/22 SPD:000 MPH BST:99"
+    !scr "lap:01/03 pos:01/22 spd:000 mph bst:99"
     !byte 0

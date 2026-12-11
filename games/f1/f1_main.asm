@@ -124,6 +124,8 @@ f1_enter_title:
 f1_enter_menu:
     lda #F1_STATE_MENU
     sta F1_STATE
+    lda #3
+    sta F1_TIMER
     jsr vic_clear_screen
     lda #COLOR_LIGHTGREEN
     jsr text_set_color
@@ -224,15 +226,17 @@ f1_enter_race:
 
     ; Alloca e posiziona sprite vettura giocatore
     jsr sprite_alloc
-    lda #$80                ; Blocco $2000
-    ldx #COLOR_RED
-    jsr F1_get_team_color
+    lda #$00                ; Slot 0
+    ldx #$80                ; Blocco $2000
     jsr sprite_set_frame
-    lda F1_PLAYER_X
+    lda #$00
+    jsr F1_get_team_color
+    jsr sprite_set_color
+    lda #$00
     ldx F1_PLAYER_X
     ldy F1_PLAYER_Y
     jsr sprite_move
-    lda #0
+    lda #$00
     jsr sprite_enable
     rts
 
@@ -301,6 +305,10 @@ f1_update_title:
 ; f1_update_menu - Selezione circuito (Up/Down) e team (Left/Right)
 ; -----------------------------------------------------------------------------
 f1_update_menu:
+    lda F1_TIMER
+    beq .fum_chk_dirs
+    dec F1_TIMER
+.fum_chk_dirs:
     lda #JOY_UP
     jsr input_is_pressed
     bne .fum_circuit_dec
@@ -315,12 +323,15 @@ f1_update_menu:
     jsr input_is_pressed
     bne .fum_team_inc
 
+    lda F1_TIMER
+    bne .fum_wait_fire
     lda #JOY_FIRE
     jsr input_is_pressed
     bne .fum_start_race
     lda #$20
     jsr input_key_pressed
     bne .fum_start_race
+.fum_wait_fire:
     rts
 
 .fum_circuit_inc:
