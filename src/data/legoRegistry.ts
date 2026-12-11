@@ -1,4 +1,4 @@
-import { C64_PALETTE } from './c64Catalog';
+import { C64_PALETTE } from '../core/c64Types';
 
 export type GameFamilyId = 'shooter' | 'platformer' | 'crosser' | 'paddle' | 'arcade';
 
@@ -182,6 +182,7 @@ export interface LegoManifestAudio {
   name: string;
   kind: 'sfx' | 'music';
   preset?: string;
+  trigger?: string;
 }
 
 export interface LegoManifestCredit {
@@ -1213,4 +1214,188 @@ export function promptToLegoManifest(
   m.ai = { prompt: promptText.trim(), generator: 'promptToLegoManifest', revision: 1 };
   return m;
 }
+
+export function buildManifestForFamily(
+  family: GameFamilyId,
+  usedPrefixes: Iterable<string> = BUILTIN_RESERVED_PREFIXES
+): LegoProjectManifest {
+  const spec = GENRE_PROFILES[family];
+  const tpl = LEGO_TEMPLATES.find((t) => t.id === spec.defaultTemplateId) ?? LEGO_TEMPLATES[0];
+  const base = migrateManifestV1ToV2(tpl.defaultManifest);
+  base.prefix = deriveUniquePrefix(base.slug, usedPrefixes);
+  return base;
+}
+
+/**
+ * R1.7 — Espressione di giochi classici esistenti (Asteroids, Donkey Kong) come Manifest Lego v2 completi e compilabili.
+ */
+export const CLASSIC_MANIFEST_PRESETS: Record<'asteroids' | 'donkey-kong', LegoProjectManifest> = {
+  asteroids: {
+    schemaVersion: 2,
+    templateId: 'space-shooter',
+    projectName: 'Asteroids Arena (Manifest)',
+    slug: 'asteroids-lego',
+    prefix: 'astm',
+    description: 'Arena spaziale con asteroide errante e sparo multi-direzione derivata da games/asteroids.',
+    profile: {
+      family: 'shooter',
+      subtype: 'arena-asteroids',
+      scroll: 'none',
+      colorMode: 'hires',
+      players: 1,
+    },
+    progression: {
+      lives: 3,
+      levels: 3,
+    },
+    screen: {
+      borderColor: 0,
+      bgColor: 0,
+      textColor: 1,
+      titleLine1: 'ASTEROIDS 64 - ARENA MANIFEST',
+      titleLine2: 'PREMI FIRE PER SPARARE AGLI ASTEROIDI',
+    },
+    components: [
+      {
+        id: 'ast_ply',
+        type: 'PlayerEntity',
+        label: 'Astronave Arena',
+        x: 168,
+        y: 135,
+        color: 3,
+        spriteSlot: 0,
+        params: { speed: 3, inputMapping: 'JOY_ANY', movementAxis: '4way' },
+      },
+      {
+        id: 'ast_rock_1',
+        type: 'SwarmSpawner',
+        label: 'Asteroide Grande',
+        x: 84,
+        y: 84,
+        color: 15,
+        spriteSlot: 1,
+        params: { speed: 2, pattern: 'patrol', count: 2, frequency: 2 },
+      },
+      {
+        id: 'ast_laser',
+        type: 'ProjectileEmitter',
+        label: 'Laser Plasma',
+        x: 168,
+        y: 120,
+        color: 7,
+        spriteSlot: 2,
+        params: { speed: 5, frequency: 10, sfxKind: 'laser' },
+      },
+      {
+        id: 'ast_hud',
+        type: 'ScoreHUD',
+        label: 'HUD Punteggio & Vite',
+        x: 24,
+        y: 50,
+        color: 1,
+        spriteSlot: 7,
+        params: { hudRow: 0, initialLives: 3 },
+      },
+    ],
+    rules: [
+      {
+        id: 'r_ast_shoot',
+        enabled: true,
+        label: 'Fire spara laser',
+        trigger: 'on_fire',
+        actions: [{ type: 'shoot_projectile' }, { type: 'play_sfx', sfxKind: 'laser' }],
+      },
+      {
+        id: 'r_ast_hit',
+        enabled: true,
+        label: 'Impatto con asteroide',
+        trigger: 'on_collision_player_enemy',
+        actions: [{ type: 'subtract_life' }, { type: 'play_sfx', sfxKind: 'explosion' }, { type: 'respawn_player' }],
+      },
+    ],
+    assets: [],
+    levels: [{ id: 'ast-lvl-1', name: 'Fascia Asteroidi 1', width: 40, height: 25 }],
+    audio: [{ id: 'ast-sfx-fire', name: 'Laser Cannone', kind: 'sfx', preset: 'laser', trigger: 'on_fire' }],
+    credits: [{ author: 'C64GameEngine', role: 'Preset Manifest', license: 'CC0' }],
+  },
+  'donkey-kong': {
+    schemaVersion: 2,
+    templateId: 'platformer-25m',
+    projectName: 'Donkey Kong 25m (Manifest)',
+    slug: 'dk-25m-lego',
+    prefix: 'dkm',
+    description: 'Platformer a schermata fissa con salto parabolico e barili derivato da games/donkey-kong.',
+    profile: {
+      family: 'platformer',
+      subtype: 'stage-25m',
+      scroll: 'none',
+      colorMode: 'mixed',
+      players: 1,
+    },
+    progression: {
+      lives: 3,
+      levels: 1,
+    },
+    screen: {
+      borderColor: 0,
+      bgColor: 0,
+      textColor: 2,
+      titleLine1: 'KONG 25M - HOW HIGH CAN YOU GET',
+      titleLine2: 'PREMI FIRE O SPAZIO PER SALTARE',
+    },
+    components: [
+      {
+        id: 'dk_hero',
+        type: 'PlatformerPlayer',
+        label: 'Jumpman Eroe',
+        x: 72,
+        y: 196,
+        color: 10,
+        spriteSlot: 0,
+        params: { speed: 2, jumpImpulse: 5, inputMapping: 'JOY_ANY' },
+      },
+      {
+        id: 'dk_barrel',
+        type: 'SwarmSpawner',
+        label: 'Barile Rotolante',
+        x: 240,
+        y: 112,
+        color: 8,
+        spriteSlot: 1,
+        params: { speed: 2, pattern: 'patrol', count: 2, frequency: 2 },
+      },
+      {
+        id: 'dk_hud',
+        type: 'ScoreHUD',
+        label: 'HUD Punteggio Stage',
+        x: 24,
+        y: 50,
+        color: 1,
+        spriteSlot: 7,
+        params: { hudRow: 0, initialLives: 3 },
+      },
+    ],
+    rules: [
+      {
+        id: 'r_dk_hit',
+        enabled: true,
+        label: 'Collisione Barile',
+        trigger: 'on_collision_player_enemy',
+        actions: [{ type: 'subtract_life' }, { type: 'play_sfx', sfxKind: 'explosion' }, { type: 'respawn_player' }],
+      },
+      {
+        id: 'r_dk_bonus',
+        enabled: true,
+        label: 'Raccolta Martello / Bonus',
+        trigger: 'on_pickup',
+        actions: [{ type: 'add_score', value: 100 }, { type: 'play_sfx', sfxKind: 'blip' }],
+      },
+    ],
+    assets: [],
+    levels: [{ id: 'dk-stage-1', name: 'Stage 1 - 25m', width: 40, height: 25 }],
+    audio: [{ id: 'dk-sfx-jump', name: 'Bonus Pickup', kind: 'sfx', preset: 'blip', trigger: 'on_pickup' }],
+    credits: [{ author: 'C64GameEngine', role: 'Preset Manifest', license: 'CC0' }],
+  },
+};
+
 

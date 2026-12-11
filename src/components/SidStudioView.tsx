@@ -1,9 +1,12 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, Copy, Music, Play, Sliders, Square, Volume2 } from 'lucide-react';
 import {
+  playSidAudioPreset,
   playSidPresetSfx,
   playSidVoice,
+  SID_AUDIO_CATALOG,
   sidFreqToHz,
+  SidAudioPreset,
   SidFilterConfig,
   SidFilterMode,
   SidPresetKind,
@@ -137,8 +140,47 @@ export const SidStudioView: React.FC = () => {
   const [activeStepIdx, setActiveStepIdx] = useState<number>(-1);
   const [asmTab, setAsmTab] = useState<'voice' | 'music1' | 'music3'>('music3');
   const [copied, setCopied] = useState(false);
+  const [catalogFilter, setCatalogFilter] = useState<'all' | 'sfx' | 'music'>('all');
+  const [loadedPresetName, setLoadedPresetName] = useState<string | null>(null);
 
   const seqTimerRef = useRef<number | null>(null);
+
+  const filteredAudioCatalog = useMemo(
+    () =>
+      catalogFilter === 'all'
+        ? SID_AUDIO_CATALOG
+        : SID_AUDIO_CATALOG.filter((p) => p.category === catalogFilter),
+    [catalogFilter]
+  );
+
+  const handleApplyCatalogPreset = (preset: SidAudioPreset) => {
+    setWaveform(preset.voice.waveform);
+    setFreqHi(preset.voice.freqHi);
+    setFreqLo(preset.voice.freqLo);
+    setAttack((preset.voice.ad >> 4) & 0x0f);
+    setDecay(preset.voice.ad & 0x0f);
+    setSustain((preset.voice.sr >> 4) & 0x0f);
+    setRelease(preset.voice.sr & 0x0f);
+    if (preset.voice.filter) {
+      setFilterMode(preset.voice.filter.mode);
+      setFilterCutoff(preset.voice.filter.cutoff);
+      setFilterRes(preset.voice.filter.resonance);
+    }
+    if (preset.category === 'music' && preset.sequence) {
+      setTracks([
+        preset.sequence.lead.map((s) => ({ ...s })),
+        preset.sequence.chord.map((s) => ({ ...s })),
+        preset.sequence.bass.map((s) => ({ ...s })),
+      ]);
+      setTrackWaveforms([...preset.sequence.waveforms]);
+      setSeqSpeed(preset.sequence.speed);
+      setAsmTab('music3');
+    } else {
+      setAsmTab('voice');
+    }
+    setLoadedPresetName(preset.name);
+    playSidAudioPreset(preset, volume);
+  };
 
   const adByte = ((attack & 0x0f) << 4) | (decay & 0x0f);
   const srByte = ((sustain & 0x0f) << 4) | (release & 0x0f);
@@ -760,6 +802,79 @@ ${formatTrack('trk_bass', tracks[2])}`;
                   </div>
                 );
               })}
+            </div>
+          </div>
+
+          {/* Catalogo Preset Audio CC0 / Originali (R3.8) */}
+          <div className="rounded-lg border border-[#2a3347] bg-[#161b26] p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h3 className="text-sm font-semibold text-white">
+                  Catalogo Preset Audio SID ({SID_AUDIO_CATALOG.length} CC0 / Originali)
+                </h3>
+                <p className="text-[11px] text-[#8b949e]">
+                  Ascolta l’anteprima o carica subito il preset nella voce attiva o nel sequencer a 3 tracce.
+                  {loadedPresetName && (
+                    <span className="ml-2 text-[#7ee787]">Caricato: {loadedPresetName}</span>
+                  )}
+                </p>
+              </div>
+              <div className="flex items-center gap-1 p-1 rounded bg-[#0d1117] border border-[#2a3347]">
+                {(
+                  [
+                    { id: 'all', label: `Tutti (${SID_AUDIO_CATALOG.length})` },
+                    { id: 'sfx', label: 'SFX (16)' },
+                    { id: 'music', label: 'Sequenze (8)' },
+                  ] as const
+                ).map((f) => (
+                  <button
+                    key={f.id}
+                    type="button"
+                    onClick={() => setCatalogFilter(f.id)}
+                    className={`px-2.5 py-1 rounded text-xs font-medium whitespace-nowrap shrink-0 ${
+                      catalogFilter === f.id ? 'bg-[#232d42] text-white' : 'text-[#8b949e] hover:text-white'
+                    }`}
+                  >
+                    {f.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 max-h-80 overflow-y-auto pr-1">
+              {filteredAudioCatalog.map((preset) => (
+                <div
+                  key={preset.id}
+                  className="p-3 rounded-lg border border-[#242c3d] bg-[#0d1117] flex flex-col justify-between gap-2"
+                >
+                  <div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-white truncate">{preset.name}</span>
+                      <span className="text-[10px] font-mono text-[#7ee787] shrink-0">
+                        {preset.category === 'music' ? 'MUS' : 'SFX'} · {preset.license}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-[#8b949e] mt-1 leading-relaxed">{preset.description}</p>
+                  </div>
+                  <div className="flex items-center gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => playSidAudioPreset(preset, volume)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-[#2a3347] bg-[#161b26] hover:border-[#4f6df5] text-[11px] text-[#c9d1d9] hover:text-white whitespace-nowrap shrink-0"
+                    >
+                      <Volume2 className="w-3 h-3 text-[#79c0ff]" />
+                      Ascolta
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleApplyCatalogPreset(preset)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-[#2a3347] bg-[#161b26] hover:border-[#4f6df5] text-[11px] text-[#d2a8ff] hover:text-white whitespace-nowrap shrink-0"
+                    >
+                      {preset.category === 'music' ? 'Carica in Sequencer' : 'Carica in Voce'}
+                    </button>
+                  </div>
+                </div>
+              ))}
             </div>
           </div>
         </section>

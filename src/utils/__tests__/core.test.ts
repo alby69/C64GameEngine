@@ -225,7 +225,7 @@ describe('Manifest v2, GenreProfiles, Validators & Prefixing (R0.6, R1.2–R1.5)
   it('validates all templates cleanly and catches ZP overflow, >8 sprites, and unknown asset licenses', () => {
     for (const tpl of LEGO_TEMPLATES) {
       const proj = generateProjectFromManifest(tpl.defaultManifest);
-      const res = validateManifest(tpl.defaultManifest, proj);
+      const res = validateManifest(tpl.defaultManifest, proj, ENGINE_FILES);
       expect(res.valid, `Template ${tpl.id} validation errors: ${JSON.stringify(res.errors)}`).toBe(true);
       expect(res.zpUsedBytes).toBeLessThanOrEqual(96);
     }
@@ -593,6 +593,103 @@ describe('Graphic Asset Pipeline IR, Conversion, Deduplication & Licenses (R3.1,
     const badMap = importTiledMapJson(tiledBad);
     expect(badMap.constraints.issues.some((i) => i.code === 'MAP-001')).toBe(true);
   });
+
+  it('round-trips raw 2048B charset binary, raw 2000B screen binary and ACME export (R3.6, R3.9)', async () => {
+    const {
+      exportC64CharsetToBinary,
+      importRawCharsetBinary,
+      exportC64ScreenToRawBinary,
+      importRawScreenBinary,
+      exportC64AssetToAcmeAsm,
+    } = await import('../c64AssetIR');
+
+    const tilePixels = Array.from({ length: 8 }, (_, r) =>
+      Array.from({ length: 8 }, (__, c) => (r === c ? 1 : 0))
+    );
+    const binChr = exportC64CharsetToBinary([{ id: 0x60, pixels: tilePixels }], 'hires');
+    expect(binChr.length).toBe(2048);
+    const parsedChr = importRawCharsetBinary(binChr, { id: 'rt_chr', mode: 'hires' });
+    expect(parsedChr.tiles?.find((t) => t.id === 0x60)?.pixels).toEqual(tilePixels);
+    expect(exportC64AssetToAcmeAsm(parsedChr, 'rt')).toContain('rt_char_96:');
+
+    const grid = Array.from({ length: 25 }, (_, r) =>
+      Array.from({ length: 40 }, (__, c) => ({ charId: (r + c) & 0x7f, color: (c % 15) + 1 }))
+    );
+    const binScr = exportC64ScreenToRawBinary(grid);
+    expect(binScr.length).toBe(2000);
+    const parsedScr = importRawScreenBinary(binScr, 'rt_scr');
+    expect(parsedScr.kind).toBe('screen');
+    expect(parsedScr.screenMap?.[12][20]).toBe(grid[12][20].charId);
+    expect(parsedScr.colorMap?.[12][20]).toBe(grid[12][20].color);
+    expect(exportC64AssetToAcmeAsm(parsedScr, 'rt')).toContain('rt_rt_scr_chars:');
+  });
 });
+
+describe('Classic Game Manifests (R1.7), ACME Error Translator (R2.10) & SID Audio Catalog (R3.8)', () => {
+  it('validates, generates, assembles and boots asteroids & donkey-kong manifests (R1.7)', async () => {
+    const { CLASSIC_MANIFEST_PRESETS, buildManifestForFamily } = await import('../../data/legoRegistry');
+
+    for (const key of ['asteroids', 'donkey-kong'] as const) {
+      const manifest = CLASSIC_MANIFEST_PRESETS[key];
+      const proj = generateProjectFromManifest(manifest);
+      const val = validateManifest(manifest, proj, ENGINE_FILES);
+      expect(val.valid, `Classic manifest ${key} validation errors: ${JSON.stringify(val.errors)}`).toBe(true);
+
+      const asm = assembleProject(proj, ENGINE_FILES);
+      expect(asm.errors, `Classic manifest ${key} ASM errors: ${JSON.stringify(asm.errors)}`).toEqual([]);
+      expect(asm.ok).toBe(true);
+
+      const emu = new C64Emulator();
+      emu.loadPrg(asm.prgBytes);
+      for (let f = 0; f < 4; f++) emu.runFrame();
+      expect(emu.getSnapshot().illegalOpcode).toBeNull();
+    }
+
+    const custom = buildManifestForFamily('platformer');
+    expect(custom.schemaVersion).toBe(2);
+    expect(custom.profile?.family).toBe('platformer');
+    expect(custom.progression?.lives).toBe(3);
+  });
+
+  it('translates the 10 most common ACME errors into actionable Italian explanations (R2.10)', async () => {
+    const { translateAcmeError } = await import('../acmeErrorTranslator');
+    const samples = [
+      'Simbolo non definito: my_var',
+      'File non trovato: missing.inc',
+      'Branch out of range (-140 bytes)',
+      'Simbolo già definito nel file',
+      'Valore out of range per byte immediato',
+      'Syntax error: unexpected token',
+      'Sovrapposizione segment in memoria $2000',
+      'Errore direttiva !byte malformata',
+      'Blocco !ifdef non chiuso',
+      'Nessun byte eseguibile in output',
+    ];
+    for (const message of samples) {
+      const human = translateAcmeError({ file: 'test_main.asm', line: 42, message });
+      expect(human.summary.length).toBeGreaterThan(10);
+      expect(human.summary).not.toBe(message);
+      expect(human.hint.length).toBeGreaterThan(10);
+    }
+  });
+
+  it('provides at least 20 verified CC0/own SID audio presets covering SFX and 3-voice sequences (R3.8)', async () => {
+    const { SID_AUDIO_CATALOG } = await import('../sidAudio');
+    expect(SID_AUDIO_CATALOG.length).toBeGreaterThanOrEqual(20);
+    const sfxCount = SID_AUDIO_CATALOG.filter((p) => p.category === 'sfx').length;
+    const musicCount = SID_AUDIO_CATALOG.filter((p) => p.category === 'music' && p.sequence).length;
+    expect(sfxCount).toBeGreaterThanOrEqual(12);
+    expect(musicCount).toBeGreaterThanOrEqual(6);
+    for (const p of SID_AUDIO_CATALOG) {
+      expect(['CC0', 'own']).toContain(p.license);
+      if (p.sequence) {
+        expect(p.sequence.lead.length).toBe(16);
+        expect(p.sequence.chord.length).toBe(16);
+        expect(p.sequence.bass.length).toBe(16);
+      }
+    }
+  });
+});
+
 
 

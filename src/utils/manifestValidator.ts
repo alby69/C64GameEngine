@@ -1,4 +1,4 @@
-import { ENGINE_FILES, GameProject } from '../data/c64Catalog';
+import { GameProject, VirtualFile } from '../core/c64Types';
 import {
   LEGO_COMPONENT_CATALOG,
   LegoProjectManifest,
@@ -36,7 +36,8 @@ const VALID_TRIGGERS = new Set<LegoRuleTrigger>([
 
 export function validateManifest(
   manifest: LegoProjectManifest,
-  assembledProject?: GameProject
+  assembledProject?: GameProject,
+  engineFiles: VirtualFile[] = []
 ): ManifestValidationResult {
   const issues: ManifestValidationIssue[] = [];
   const ZP_BUDGET = 96; // $20-$7F riservato ai giochi
@@ -227,7 +228,7 @@ export function validateManifest(
 
   // Controllo segmenti ACME se fornito il progetto assemblato
   if (assembledProject) {
-    const asm = assembleProject(assembledProject, ENGINE_FILES);
+    const asm = assembleProject(assembledProject, engineFiles);
     if (!asm.ok) {
       for (const err of asm.errors) {
         issues.push({

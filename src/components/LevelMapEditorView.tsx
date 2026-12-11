@@ -8,6 +8,7 @@ import {
   Save,
   Square,
   Trash2,
+  Upload,
 } from 'lucide-react';
 import { C64_PALETTE, GameProject } from '../data/c64Catalog';
 import { CharTile, drawCharTileToCanvas } from '../utils/charsetData';
@@ -15,6 +16,7 @@ import { FROG_GLYPH_BYTES, FROG_LANEDEF, drawMulticolorCharCell } from '../utils
 import { buildF1TrackMap } from '../utils/f1Presets';
 import { buildDkStage1AttrGrid, buildDkStage1VisualGrid } from '../utils/dkPresets';
 import { downloadTextFile } from '../utils/c64Utils';
+import { C64Asset, importTiledMapJson } from '../utils/c64AssetIR';
 import { playSidPresetSfx } from '../utils/sidAudio';
 
 interface LevelMapEditorViewProps {
@@ -289,8 +291,10 @@ export const LevelMapEditorView: React.FC<LevelMapEditorViewProps> = ({
   const [playScore, setPlayScore] = useState(0);
   const [copied, setCopied] = useState(false);
   const [savedNotice, setSavedNotice] = useState(false);
+  const [ioMessage, setIoMessage] = useState<string | null>(null);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const importRef = useRef<HTMLInputElement | null>(null);
   const playerRef = useRef<{ r: number; c: number; collected: Set<string> }>({
     r: 10,
     c: 2,
@@ -701,6 +705,72 @@ ${levelBlocks.join('\n\n')}
     setTimeout(() => setSavedNotice(false), 1800);
   };
 
+  const handleExportLevelIR = () => {
+    const ir: C64Asset = {
+      schema: 'c64asset/1',
+      id: `${activeProject.prefix}_${activeLevel.id}`,
+      kind: 'tilemap',
+      mode: activeProject.slug === 'frog' ? 'multicolor' : 'hires',
+      size: { w: activeLevel.cols, h: activeLevel.rows },
+      colors: { palette: 'studio', own: 0 },
+      screenMap: activeLevel.cells.map((row) => [...row]),
+      provenance: {
+        source: { type: 'library', ref: 'LevelMapEditorView', retrievedOn: new Date().toISOString().slice(0, 10) },
+        author: activeProject.title,
+        license: { id: 'own', class: 'own', attributionRequired: false },
+        hash: `level:${activeProject.slug}:${activeLevel.cols}x${activeLevel.rows}`,
+        importer: { name: 'LevelMapEditorView', version: '1.0' },
+      },
+      constraints: { status: 'ok', issues: [] },
+    };
+    downloadTextFile(`${activeProject.prefix}_${activeLevel.id}.c64asset.json`, JSON.stringify(ir, null, 2));
+    setIoMessage('Esportato livello in IR c64asset/1.');
+  };
+
+  const handleImportLevelJson = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const raw = await file.text();
+      const parsed = JSON.parse(raw);
+      const asset: C64Asset =
+        parsed.schema === 'c64asset/1'
+          ? (parsed as C64Asset)
+          : importTiledMapJson(raw, file.name.replace(/\.[^.]+$/, ''));
+
+      if (!asset.screenMap || asset.screenMap.length === 0) {
+        setIoMessage('Nessun layer tilemap trovato nel file.');
+        return;
+      }
+      const cols = Math.min(40, asset.size.w || asset.screenMap[0].length);
+      const rows = Math.min(25, asset.size.h || asset.screenMap.length);
+      const allowedSet = new Set(projectBrushes.map((b) => b.tileIdx));
+      const cells = Array.from({ length: rows }, (_, r) =>
+        Array.from({ length: cols }, (__, c) => {
+          const v = asset.screenMap?.[r]?.[c] ?? 0;
+          return allowedSet.has(v) ? v : projectBrushes[v % projectBrushes.length]?.tileIdx ?? 0;
+        })
+      );
+      const newId = `lvl-${Date.now()}`;
+      updateProjectState((cur) => ({
+        ...cur,
+        levels: [
+          ...cur.levels,
+          { id: newId, name: asset.id.slice(0, 24), cols, rows, cells },
+        ],
+        activeLevelId: newId,
+      }));
+      const warnText =
+        asset.constraints.issues.length > 0
+          ? ` (${asset.constraints.issues.map((i) => i.code).join(', ')})`
+          : '';
+      setIoMessage(`Importato livello ${asset.id} (${cols}×${rows})${warnText}.`);
+    } catch (err) {
+      setIoMessage(err instanceof Error ? err.message : 'Errore importazione JSON livello.');
+    }
+  };
+
   return (
     <div className="space-y-6">
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-[#2a3347] pb-5">
@@ -773,6 +843,29 @@ ${levelBlocks.join('\n\n')}
             {copied ? <Check className="w-3.5 h-3.5 text-[#7ee787]" /> : <Copy className="w-3.5 h-3.5" />}
             {copied ? 'Copiato' : 'Copia ASM'}
           </button>
+          <input
+            ref={importRef}
+            type="file"
+            accept=".json,.tmj,.c64asset.json"
+            onChange={handleImportLevelJson}
+            className="hidden"
+          />
+          <button
+            type="button"
+            onClick={() => importRef.current?.click()}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#2a3347] bg-[#161b26] text-xs font-medium text-[#c9d1d9] hover:text-white"
+          >
+            <Upload className="w-3.5 h-3.5" />
+            Importa Tiled/IR
+          </button>
+          <button
+            type="button"
+            onClick={handleExportLevelIR}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#2a3347] bg-[#161b26] text-xs font-medium text-[#c9d1d9] hover:text-white"
+          >
+            <Download className="w-3.5 h-3.5" />
+            IR
+          </button>
           <button
             type="button"
             onClick={() => downloadTextFile(`${activeProject.prefix}_levels.asm`, levelsAsm)}
@@ -791,6 +884,11 @@ ${levelBlocks.join('\n\n')}
           </button>
         </div>
       </div>
+      {ioMessage && (
+        <div className="px-3.5 py-2 rounded border border-[#2a3347] bg-[#161b26] text-xs text-[#79c0ff]">
+          {ioMessage}
+        </div>
+      )}
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* Left: Rooms & Tile Palette */}

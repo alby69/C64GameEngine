@@ -1,4 +1,4 @@
-import { C64_PALETTE, GameProject, VirtualFile } from '../data/c64Catalog';
+import { C64_PALETTE, GameProject, VirtualFile } from '../core/c64Types';
 
 export interface ParsedSprite {
   id: string;

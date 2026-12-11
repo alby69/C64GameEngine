@@ -1,4 +1,4 @@
-import { C64_PALETTE, GameProject, VirtualFile } from '../data/c64Catalog';
+import { C64_PALETTE, GameProject, VirtualFile } from '../core/c64Types';
 import {
   LEGO_COMPONENT_CATALOG,
   LegoComponentInstance,
@@ -7,7 +7,7 @@ import {
   LegoRuleTrigger,
   migrateManifestV1ToV2,
 } from '../data/legoRegistry';
-import { createInitialCharset, PONG_GLYPH_BYTES } from './charsetData';
+import { createInitialCharset, PONG_GLYPH_BYTES } from '../core/baseCharset';
 import {
   createEmptySpriteGrid,
   parseSpritesFromAsm,

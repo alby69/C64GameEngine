@@ -1,4 +1,4 @@
-import { GameProject } from '../data/c64Catalog';
+import { GameProject } from '../core/c64Types';
 import { CharTile } from './charsetData';
 
 const IDB_NAME = 'c64_game_engine_db';

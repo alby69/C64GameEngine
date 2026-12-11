@@ -1,4 +1,4 @@
-import { GameProject, VirtualFile } from '../data/c64Catalog';
+import { GameProject, VirtualFile } from '../core/c64Types';
 
 export interface AssemblyError {
   file: string;

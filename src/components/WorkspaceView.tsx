@@ -13,9 +13,11 @@ import {
   HardDrive,
   Info,
   Layers,
+  Redo2,
   RotateCcw,
   Sliders,
   Sparkles,
+  Undo2,
   Upload,
 } from 'lucide-react';
 import {
@@ -45,6 +47,7 @@ import {
   parseLegoManifest,
 } from '../utils/legoCodegen';
 import { validateManifest } from '../utils/manifestValidator';
+import { translateAcmeError } from '../utils/acmeErrorTranslator';
 import { generateCreditsText } from '../utils/c64AssetIR';
 import { exportProjectArchiveJson, parseImportedProjectArchive } from '../utils/projectStorage';
 import { AssetBrowserModal } from './AssetBrowserModal';
@@ -108,6 +111,8 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
     parseLegoManifest(activeProject) ? 'lego' : 'code'
   );
   const [draftManifest, setDraftManifest] = useState<LegoProjectManifest | null>(parsedManifest);
+  const [undoStack, setUndoStack] = useState<LegoProjectManifest[]>([]);
+  const [redoStack, setRedoStack] = useState<LegoProjectManifest[]>([]);
   const [selectedCompId, setSelectedCompId] = useState<string | null>(
     parsedManifest?.components[0]?.id ?? null
   );
@@ -151,17 +156,39 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
     setSelectedCompId(m?.components[0]?.id ?? null);
     setRealCpuSnap(null);
     setRealRamCopy(null);
+    setUndoStack([]);
+    setRedoStack([]);
   }, [activeProject.id]);
 
   React.useEffect(() => {
     setDraftManifest(parsedManifest);
   }, [parsedManifest]);
 
-  const commitManifest = (next: LegoProjectManifest) => {
+  const commitManifest = (next: LegoProjectManifest, recordHistory = true) => {
+    if (recordHistory && draftManifest) {
+      setUndoStack((prev) => [...prev.slice(-19), cloneLegoManifest(draftManifest)]);
+      setRedoStack([]);
+    }
     setDraftManifest(next);
     if (!onUpdateProject) return;
     const regenerated = generateProjectFromManifest(next, activeProject);
     onUpdateProject(regenerated);
+  };
+
+  const handleUndoManifest = () => {
+    if (undoStack.length === 0 || !draftManifest) return;
+    const previous = undoStack[undoStack.length - 1];
+    setUndoStack((prev) => prev.slice(0, -1));
+    setRedoStack((prev) => [...prev, cloneLegoManifest(draftManifest)]);
+    commitManifest(previous, false);
+  };
+
+  const handleRedoManifest = () => {
+    if (redoStack.length === 0 || !draftManifest) return;
+    const next = redoStack[redoStack.length - 1];
+    setRedoStack((prev) => prev.slice(0, -1));
+    setUndoStack((prev) => [...prev, cloneLegoManifest(draftManifest)]);
+    commitManifest(next, false);
   };
 
   const handleEnableLegoOnProject = () => {
@@ -237,7 +264,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
   const diagnostics = useMemo(() => analyzeProjectAsm(activeProject), [activeProject]);
   const assembly = useMemo(() => assembleProject(activeProject, ENGINE_FILES), [activeProject]);
   const manifestValidation = useMemo(
-    () => (draftManifest ? validateManifest(draftManifest, activeProject) : null),
+    () => (draftManifest ? validateManifest(draftManifest, activeProject, ENGINE_FILES) : null),
     [draftManifest, activeProject]
   );
 
@@ -486,14 +513,38 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
             </button>
           </div>
           {draftManifest && (
-            <button
-              type="button"
-              onClick={() => setShowAssetBrowser(true)}
-              className="w-full py-1.5 px-2.5 rounded border border-[#2a3347] bg-[#0d1117] hover:border-[#4f6df5] text-[11px] font-medium text-[#7ee787] flex items-center justify-center gap-1.5 transition-colors"
-            >
-              <FolderOpen className="w-3.5 h-3.5" />
-              Catalogo Asset ({draftManifest.assets?.length ?? 0})
-            </button>
+            <div className="space-y-1.5">
+              <div className="grid grid-cols-2 gap-1">
+                <button
+                  type="button"
+                  disabled={undoStack.length === 0}
+                  onClick={handleUndoManifest}
+                  title="Annulla ultima modifica al manifest"
+                  className="py-1 px-2 rounded border border-[#2a3347] bg-[#0d1117] disabled:opacity-40 hover:border-[#4f6df5] text-[11px] font-medium text-[#c9d1d9] flex items-center justify-center gap-1"
+                >
+                  <Undo2 className="w-3 h-3" />
+                  Annulla
+                </button>
+                <button
+                  type="button"
+                  disabled={redoStack.length === 0}
+                  onClick={handleRedoManifest}
+                  title="Ripristina modifica annullata"
+                  className="py-1 px-2 rounded border border-[#2a3347] bg-[#0d1117] disabled:opacity-40 hover:border-[#4f6df5] text-[11px] font-medium text-[#c9d1d9] flex items-center justify-center gap-1"
+                >
+                  <Redo2 className="w-3 h-3" />
+                  Ripristina
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowAssetBrowser(true)}
+                className="w-full py-1.5 px-2.5 rounded border border-[#2a3347] bg-[#0d1117] hover:border-[#4f6df5] text-[11px] font-medium text-[#7ee787] flex items-center justify-center gap-1.5 transition-colors"
+              >
+                <FolderOpen className="w-3.5 h-3.5" />
+                Catalogo Asset ({draftManifest.assets?.length ?? 0})
+              </button>
+            </div>
           )}
         </div>
 
@@ -1116,20 +1167,25 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                   </div>
                 ))}
                 {!assembly.ok &&
-                  assembly.errors.slice(0, 4).map((err, idx) => (
-                    <div
-                      key={`asm-err-${idx}`}
-                      className="p-2 rounded bg-[#0d1117] border border-[#f85149]/50 flex items-start gap-2"
-                    >
-                      <AlertCircle className="w-4 h-4 text-[#f85149] shrink-0 mt-0.5" />
-                      <div className="min-w-0">
-                        <div className="font-mono text-[11px] text-[#ffa657]">
-                          {err.file}:{err.line}
+                  assembly.errors.slice(0, 4).map((err, idx) => {
+                    const human = translateAcmeError(err);
+                    return (
+                      <div
+                        key={`asm-err-${idx}`}
+                        className="p-2 rounded bg-[#0d1117] border border-[#f85149]/50 flex items-start gap-2"
+                      >
+                        <AlertCircle className="w-4 h-4 text-[#f85149] shrink-0 mt-0.5" />
+                        <div className="min-w-0 space-y-0.5">
+                          <div className="font-mono text-[11px] text-[#ffa657]">
+                            {err.file}:{err.line}
+                          </div>
+                          <div className="text-white font-medium">{human.summary}</div>
+                          <div className="text-[11px] text-[#8b949e]">{human.hint}</div>
+                          <div className="font-mono text-[10px] text-[#6e7681]">{err.message}</div>
                         </div>
-                        <div className="text-[#c9d1d9] mt-0.5">{err.message}</div>
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 {diagnostics.map((d, idx) => (
                   <div
                     key={idx}

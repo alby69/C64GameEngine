@@ -1,4 +1,4 @@
-import { C64_PALETTE, C64Color } from '../data/c64Catalog';
+import { C64_PALETTE, C64Color } from '../core/c64Types';
 import type { AssetLicense, LegoManifestAsset } from '../data/legoRegistry';
 
 export type C64PaletteId = 'studio' | 'pepto' | 'vice';
@@ -1485,6 +1485,35 @@ export function importRawCharsetBinary(
 }
 
 /**
+ * Esporta i caratteri di un charset C64Asset (fino a 256 tile 8x8) in file binario grezzo 2048B.
+ */
+export function exportC64CharsetToBinary(
+  tiles: { id: number; pixels: number[][] }[],
+  mode: C64AssetMode = 'hires'
+): Uint8Array {
+  const out = new Uint8Array(2048);
+  for (const tile of tiles) {
+    if (tile.id < 0 || tile.id >= 256) continue;
+    for (let r = 0; r < 8; r++) {
+      const row = tile.pixels[r] ?? [];
+      let byteVal = 0;
+      if (mode === 'multicolor') {
+        for (let p = 0; p < 4; p++) {
+          const pair = ((row[p * 2] ? 2 : 0) | (row[p * 2 + 1] ? 1 : 0)) & 0x03;
+          byteVal |= pair << (6 - p * 2);
+        }
+      } else {
+        for (let bit = 0; bit < 8; bit++) {
+          if (row[bit]) byteVal |= 1 << (7 - bit);
+        }
+      }
+      out[tile.id * 8 + r] = byteVal;
+    }
+  }
+  return out;
+}
+
+/**
  * Importa una tilemap JSON di Tiled nel formato IR C64Asset con controllo limite <= 256 tile (GFX-IMP-04).
  */
 export function importTiledMapJson(rawJson: string, mapId = 'tiled_level'): C64Asset {
@@ -1565,4 +1594,101 @@ export function importTiledMapJson(rawJson: string, mapId = 'tiled_level'): C64A
     },
   };
 }
+
+/**
+ * Esporta una griglia schermo 40x25 nel formato binario grezzo 2000B (1000B Screen RAM + 1000B Color RAM).
+ */
+export function exportC64ScreenToRawBinary(screen: { charId: number; color: number }[][]): Uint8Array {
+  const out = new Uint8Array(2000);
+  for (let r = 0; r < 25; r++) {
+    for (let c = 0; c < 40; c++) {
+      const idx = r * 40 + c;
+      const cell = screen[r]?.[c];
+      out[idx] = (cell?.charId ?? 0x20) & 0xff;
+      out[1000 + idx] = (cell?.color ?? 1) & 0x0f;
+    }
+  }
+  return out;
+}
+
+/**
+ * Importa uno schermo binario grezzo 2000 byte (1000 Screen RAM + 1000 Color RAM) in IR C64Asset.
+ */
+export function importRawScreenBinary(bytes: Uint8Array, screenId = 'raw_screen'): C64Asset {
+  if (bytes.length < 2000) {
+    throw new Error(`File screen binario troppo corto (${bytes.length} B): attesi almeno 2000 B (1000 chars + 1000 colors).`);
+  }
+  const screenMap: number[][] = [];
+  const colorMap: number[][] = [];
+  for (let r = 0; r < 25; r++) {
+    const charRow: number[] = [];
+    const colRow: number[] = [];
+    for (let c = 0; c < 40; c++) {
+      const idx = r * 40 + c;
+      charRow.push(bytes[idx] & 0xff);
+      colRow.push(bytes[1000 + idx] & 0x0f);
+    }
+    screenMap.push(charRow);
+    colorMap.push(colRow);
+  }
+  return {
+    schema: 'c64asset/1',
+    id: screenId,
+    kind: 'screen',
+    mode: 'hires',
+    size: { w: 40, h: 25 },
+    colors: { palette: 'studio', own: 0 },
+    screenMap,
+    colorMap,
+    provenance: buildDefaultProvenance('raw-screen-2000b', { bytes: bytes.length }, {
+      id: 'own',
+      class: 'own',
+      attributionRequired: false,
+    }),
+    constraints: { status: 'ok', issues: [] },
+  };
+}
+
+/**
+ * Esporta qualsiasi C64Asset (sprite, charset, tilemap, screen) in blocco ACME pronto per l'engine.
+ */
+export function exportC64AssetToAcmeAsm(asset: C64Asset, prefix = 'asset'): string {
+  if (asset.kind === 'sprite') {
+    return exportC64SpriteToAcmeAsm(asset, prefix);
+  }
+  if (asset.kind === 'charset' && asset.tiles) {
+    const lines: string[] = [`; Charset IR ${asset.id} (${asset.tiles.length} tile)`];
+    for (const tile of asset.tiles) {
+      const hexId = `$${tile.id.toString(16).toUpperCase().padStart(2, '0')}`;
+      const byteRows = tile.pixels.map((row) => {
+        if (asset.mode === 'multicolor') {
+          let b = 0;
+          for (let mc = 0; mc < 4; mc++) b |= ((row[mc] ?? 0) & 3) << ((3 - mc) * 2);
+          return `$${b.toString(16).toUpperCase().padStart(2, '0')}`;
+        }
+        let b = 0;
+        for (let c = 0; c < 8; c++) if (row[c]) b |= 1 << (7 - c);
+        return `$${b.toString(16).toUpperCase().padStart(2, '0')}`;
+      });
+      lines.push(`${prefix}_char_${tile.id}: ; ${hexId}\n    !byte ${byteRows.join(', ')}`);
+    }
+    return `${lines.join('\n')}\n`;
+  }
+  if ((asset.kind === 'screen' || asset.kind === 'tilemap') && asset.screenMap) {
+    const lines: string[] = [`; Mappa/Schermo IR ${asset.id} (${asset.size.w}x${asset.size.h})`];
+    lines.push(`${prefix}_${asset.id}_chars:`);
+    for (const row of asset.screenMap) {
+      lines.push(`    !byte ${row.map((v) => `$${(v & 0xff).toString(16).toUpperCase().padStart(2, '0')}`).join(', ')}`);
+    }
+    if (asset.colorMap) {
+      lines.push(`\n${prefix}_${asset.id}_colors:`);
+      for (const row of asset.colorMap) {
+        lines.push(`    !byte ${row.map((v) => `$${(v & 0x0f).toString(16).toUpperCase().padStart(2, '0')}`).join(', ')}`);
+      }
+    }
+    return `${lines.join('\n')}\n`;
+  }
+  return `; Asset IR ${asset.id} senza dati esportabili.\n`;
+}
+
 

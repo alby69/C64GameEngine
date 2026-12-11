@@ -1,4 +1,4 @@
-import { C64_PALETTE } from '../data/c64Catalog';
+import { C64_PALETTE } from '../core/c64Types';
 
 export interface C64InputState {
   left: boolean;

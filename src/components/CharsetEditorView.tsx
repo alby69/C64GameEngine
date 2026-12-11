@@ -22,7 +22,13 @@ import {
   charGridToAcmeBytes,
 } from '../utils/charsetData';
 import { downloadTextFile } from '../utils/c64Utils';
+import { downloadBinaryFile } from '../utils/acmeAssembler';
 import { convertPngToC64CharTile } from '../utils/pngToC64';
+import {
+  C64Asset,
+  exportC64CharsetToBinary,
+  importRawCharsetBinary,
+} from '../utils/c64AssetIR';
 
 interface CharsetEditorViewProps {
   charset: CharTile[];
@@ -71,6 +77,113 @@ export const CharsetEditorView: React.FC<CharsetEditorViewProps> = ({
     } catch {
       setPngWarning('Impossibile leggere il file PNG per il carattere 8x8.');
     }
+  };
+
+  const applyImportedCharsetAsset = (asset: C64Asset) => {
+    if (!asset.tiles || asset.tiles.length === 0) {
+      setPngWarning('Nessun tile trovato nel file IR charset.');
+      return;
+    }
+    const existingIds = new Set(charset.map((c) => c.id));
+    let importedCount = 0;
+    for (const tile of asset.tiles) {
+      const id = tile.id & 0xff;
+      const pixels = tile.pixels.map((row) =>
+        asset.mode === 'multicolor' && row.length === 4
+          ? row.flatMap((pair) => [(pair >> 1) & 1, pair & 1])
+          : row.slice(0, 8).map((v) => (v ? 1 : 0))
+      );
+      while (pixels.length < 8) pixels.push(Array(8).fill(0));
+      if (existingIds.has(id)) {
+        onUpdateChar(id, pixels);
+      } else {
+        onAddChar({
+          id,
+          label: `IR $${id.toString(16).toUpperCase().padStart(2, '0')}`,
+          category: id >= 0x60 ? 'grafica' : 'testo',
+          pixels,
+        });
+      }
+      importedCount++;
+    }
+    if (asset.mode === 'multicolor') {
+      setMulticolorMode(true);
+    }
+    setPngWarning(`Importati ${importedCount} caratteri da ${asset.id} (${asset.provenance.source.ref}).`);
+  };
+
+  const handleImportCharsetIrOrBin = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const lower = file.name.toLowerCase();
+      if (lower.endsWith('.json')) {
+        const txt = await file.text();
+        const parsed = JSON.parse(txt) as C64Asset;
+        if (parsed.schema !== 'c64asset/1' || parsed.kind !== 'charset') {
+          setPngWarning('Il file JSON non è un asset charset c64asset/1 valido.');
+          return;
+        }
+        applyImportedCharsetAsset(parsed);
+        return;
+      }
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      const asset = importRawCharsetBinary(bytes, {
+        id: file.name.replace(/\.[^.]+$/, ''),
+        mode: multicolorMode ? 'multicolor' : 'hires',
+        bgColor,
+      });
+      applyImportedCharsetAsset(asset);
+    } catch (err) {
+      setPngWarning(err instanceof Error ? err.message : 'Errore importazione charset IR/.bin.');
+    }
+  };
+
+  const handleExportCharsetIr = () => {
+    const asset: C64Asset = {
+      schema: 'c64asset/1',
+      id: `${activeProject.prefix}_charset`,
+      kind: 'charset',
+      mode: multicolorMode ? 'multicolor' : 'hires',
+      size: { w: multicolorMode ? 4 : 8, h: 8, frames: charset.length },
+      colors: {
+        palette: 'studio',
+        own: bgColor,
+        multicolorShared: multicolorMode ? [bgColor, bg1Color, bg2Color] : undefined,
+      },
+      tiles: charset.map((t) => ({
+        id: t.id,
+        pixels: multicolorMode
+          ? t.pixels.map((row) =>
+              [0, 1, 2, 3].map((mc) => ((row[mc * 2] ? 2 : 0) | (row[mc * 2 + 1] ? 1 : 0)))
+            )
+          : t.pixels,
+        cellColor: fgColor,
+      })),
+      provenance: {
+        source: {
+          type: 'library',
+          ref: activeProject.slug,
+          retrievedOn: new Date().toISOString().slice(0, 10),
+        },
+        author: 'Utente C64 Studio',
+        license: { id: 'own', class: 'own', attributionRequired: false },
+        hash: `sha256:charset-${activeProject.prefix}`,
+        importer: {
+          name: 'CharsetEditorView',
+          version: '1.0',
+          options: { mode: multicolorMode ? 'multicolor' : 'hires' },
+        },
+      },
+      constraints: { status: 'ok', issues: [] },
+    };
+    downloadTextFile(`${activeProject.prefix}_charset.c64asset.json`, JSON.stringify(asset, null, 2));
+  };
+
+  const handleExportCharsetBin = () => {
+    const bin = exportC64CharsetToBinary(charset, multicolorMode ? 'multicolor' : 'hires');
+    downloadBinaryFile(`${activeProject.prefix}_charset.bin`, bin);
   };
 
   useEffect(() => {
@@ -303,6 +416,16 @@ ${activeProject.prefix}_custom_tiles:
               type="file"
               accept="image/png,image/*"
               onChange={handleImportCharPng}
+              className="hidden"
+            />
+          </label>
+          <label className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#2a3347] bg-[#161b26] text-xs font-medium text-[#d2a8ff] hover:border-[#4f6df5] cursor-pointer transition-colors whitespace-nowrap shrink-0">
+            <Upload className="w-3.5 h-3.5" />
+            Importa IR/.bin
+            <input
+              type="file"
+              accept=".json,.c64asset.json,.bin,.chr"
+              onChange={handleImportCharsetIrOrBin}
               className="hidden"
             />
           </label>
@@ -765,10 +888,28 @@ ${activeProject.prefix}_custom_tiles:
               <button
                 type="button"
                 onClick={() => downloadTextFile(`${activeProject.prefix}_charset.asm`, charsetAsm)}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-[#2a3347] bg-[#0d1117] text-xs text-[#c9d1d9] hover:text-white"
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-[#2a3347] bg-[#0d1117] text-xs text-[#c9d1d9] hover:text-white whitespace-nowrap shrink-0"
               >
                 <Download className="w-3.5 h-3.5" />
                 .asm
+              </button>
+              <button
+                type="button"
+                onClick={handleExportCharsetBin}
+                title="Esporta charset binario 2048B"
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-[#2a3347] bg-[#0d1117] text-xs text-[#79c0ff] hover:text-white whitespace-nowrap shrink-0"
+              >
+                <Download className="w-3.5 h-3.5" />
+                .bin
+              </button>
+              <button
+                type="button"
+                onClick={handleExportCharsetIr}
+                title="Esporta c64asset/1 JSON"
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-[#2a3347] bg-[#0d1117] text-xs text-[#d2a8ff] hover:text-white whitespace-nowrap shrink-0"
+              >
+                <Download className="w-3.5 h-3.5" />
+                IR
               </button>
             </div>
           </div>

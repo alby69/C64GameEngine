@@ -10,6 +10,7 @@ import {
   Pencil,
   Save,
   Type,
+  Upload,
 } from 'lucide-react';
 import { C64_PALETTE, GameProject } from '../data/c64Catalog';
 import { CharTile, drawCharTileToCanvas } from '../utils/charsetData';
@@ -17,6 +18,12 @@ import { FROG_GLYPH_BYTES, buildFrogTitleGrid, drawMulticolorCharCell } from '..
 import { buildF1TitleGrid } from '../utils/f1Presets';
 import { buildDkStage1VisualGrid, buildDkTitleGrid } from '../utils/dkPresets';
 import { downloadTextFile } from '../utils/c64Utils';
+import { downloadBinaryFile } from '../utils/acmeAssembler';
+import {
+  C64Asset,
+  exportC64ScreenToRawBinary,
+  importRawScreenBinary,
+} from '../utils/c64AssetIR';
 
 interface ScreenEditorViewProps {
   charset: CharTile[];
@@ -126,8 +133,10 @@ export const ScreenEditorView: React.FC<ScreenEditorViewProps> = ({
   const [isPainting, setIsPainting] = useState(false);
   const [copied, setCopied] = useState(false);
   const [savedNotice, setSavedNotice] = useState(false);
+  const [ioMessage, setIoMessage] = useState<string | null>(null);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const importRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     setScreensByProject((prev) => {
@@ -443,6 +452,62 @@ ${colorRows.join('\n')}
     setTimeout(() => setSavedNotice(false), 1800);
   };
 
+  const handleExportScreenIR = () => {
+    const ir: C64Asset = {
+      schema: 'c64asset/1',
+      id: `${activeProject.prefix}_screen`,
+      kind: 'screen',
+      mode: 'hires',
+      size: { w: COLS, h: ROWS },
+      colors: { palette: 'studio', own: borderColor },
+      screenMap: screen.map((row) => row.map((c) => c.charId & 0xff)),
+      colorMap: screen.map((row) => row.map((c) => c.color & 0x0f)),
+      provenance: {
+        source: { type: 'library', ref: 'ScreenEditorView', retrievedOn: new Date().toISOString().slice(0, 10) },
+        author: activeProject.title,
+        license: { id: 'own', class: 'own', attributionRequired: false },
+        hash: `screen:${activeProject.slug}:${COLS}x${ROWS}`,
+        importer: { name: 'ScreenEditorView', version: '1.0' },
+      },
+      constraints: { status: 'ok', issues: [] },
+    };
+    downloadTextFile(`${activeProject.prefix}_screen.c64asset.json`, JSON.stringify(ir, null, 2));
+    setIoMessage('Esportato IR c64asset/1.');
+  };
+
+  const handleImportScreenFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      let asset: C64Asset;
+      if (/\.json$/i.test(file.name)) {
+        asset = JSON.parse(await file.text()) as C64Asset;
+      } else {
+        const bytes = new Uint8Array(await file.arrayBuffer());
+        asset = importRawScreenBinary(bytes, file.name.replace(/\.[^.]+$/, ''));
+      }
+      if (!asset.screenMap || asset.screenMap.length === 0) {
+        setIoMessage('Il file non contiene dati schermo validi.');
+        return;
+      }
+      const nextGrid = createBlankScreen(fgColor);
+      for (let r = 0; r < ROWS; r++) {
+        for (let c = 0; c < COLS; c++) {
+          const ch = asset.screenMap[r]?.[c];
+          const col = asset.colorMap?.[r]?.[c] ?? fgColor;
+          if (ch !== undefined) {
+            nextGrid[r][c] = { charId: ch & 0xff, color: col & 0x0f };
+          }
+        }
+      }
+      setScreen(nextGrid);
+      setIoMessage(`Importato ${file.name} nello schermo 40×25.`);
+    } catch (err) {
+      setIoMessage(err instanceof Error ? err.message : 'Errore durante importazione schermo.');
+    }
+  };
+
   return (
     <div className="space-y-6">
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-[#2a3347] pb-5">
@@ -540,6 +605,37 @@ ${colorRows.join('\n')}
             {copied ? <Check className="w-3.5 h-3.5 text-[#7ee787]" /> : <Copy className="w-3.5 h-3.5" />}
             {copied ? 'Copiato' : 'Copia ASM'}
           </button>
+          <input
+            ref={importRef}
+            type="file"
+            accept=".json,.c64asset.json,.bin,.scr"
+            onChange={handleImportScreenFile}
+            className="hidden"
+          />
+          <button
+            type="button"
+            onClick={() => importRef.current?.click()}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#2a3347] bg-[#161b26] text-xs font-medium text-[#c9d1d9] hover:text-white"
+          >
+            <Upload className="w-3.5 h-3.5" />
+            Importa IR/Bin
+          </button>
+          <button
+            type="button"
+            onClick={() => downloadBinaryFile(`${activeProject.prefix}_screen.bin`, exportC64ScreenToRawBinary(screen))}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#2a3347] bg-[#161b26] text-xs font-medium text-[#c9d1d9] hover:text-white"
+          >
+            <Download className="w-3.5 h-3.5" />
+            2000B .bin
+          </button>
+          <button
+            type="button"
+            onClick={handleExportScreenIR}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#2a3347] bg-[#161b26] text-xs font-medium text-[#c9d1d9] hover:text-white"
+          >
+            <Download className="w-3.5 h-3.5" />
+            IR
+          </button>
           <button
             type="button"
             onClick={() => downloadTextFile(`${activeProject.prefix}_screen.asm`, screenAsm)}
@@ -558,6 +654,11 @@ ${colorRows.join('\n')}
           </button>
         </div>
       </div>
+      {ioMessage && (
+        <div className="px-3.5 py-2 rounded border border-[#2a3347] bg-[#161b26] text-xs text-[#79c0ff]">
+          {ioMessage}
+        </div>
+      )}
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* Tools & Palette */}
