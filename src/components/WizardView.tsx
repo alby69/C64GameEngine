@@ -12,7 +12,12 @@ import {
   Wand2,
 } from 'lucide-react';
 import { C64_PALETTE, GameProject, SI_SPRITES_RAW } from '../data/c64Catalog';
-import { LEGO_TEMPLATES, promptToLegoManifest } from '../data/legoRegistry';
+import {
+  BUILTIN_RESERVED_PREFIXES,
+  deriveUniquePrefix,
+  LEGO_TEMPLATES,
+  promptToLegoManifest,
+} from '../data/legoRegistry';
 import {
   downloadTextFile,
   parseSpritesFromAsm,
@@ -26,6 +31,7 @@ import { playSidPresetSfx } from '../utils/sidAudio';
 
 interface WizardViewProps {
   onCreateProject: (project: GameProject) => void;
+  usedPrefixes?: string[];
 }
 
 type WizardMode = 'new-game' | 'migrate' | 'extend-engine';
@@ -40,7 +46,10 @@ const DEFAULT_SAMPLE_MIGRATION = `; Esempio di codice monolitico da migrare nell
 banner_txt:
     !scr "SCORE 0000", 0`;
 
-export const WizardView: React.FC<WizardViewProps> = ({ onCreateProject }) => {
+export const WizardView: React.FC<WizardViewProps> = ({
+  onCreateProject,
+  usedPrefixes = BUILTIN_RESERVED_PREFIXES,
+}) => {
   const [wizardMode, setWizardMode] = useState<WizardMode>('new-game');
 
   // --- State Wizard 1: Nuovo Gioco ---
@@ -268,7 +277,7 @@ ${clean}_update:
                     <button
                       type="button"
                       onClick={() => {
-                        const manifest = promptToLegoManifest(promptText);
+                        const manifest = promptToLegoManifest(promptText, usedPrefixes);
                         onCreateProject(generateProjectFromManifest(manifest));
                       }}
                       className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded bg-[#4f6df5] hover:bg-[#627df8] text-xs font-semibold text-white whitespace-nowrap shrink-0"
@@ -334,7 +343,15 @@ ${clean}_update:
                       onChange={(e) => {
                         const title = e.target.value;
                         const slug = title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
-                        setConfig((prev) => ({ ...prev, title, slug: slug || prev.slug }));
+                        setConfig((prev) => {
+                          const nextSlug = slug || prev.slug;
+                          return {
+                            ...prev,
+                            title,
+                            slug: nextSlug,
+                            prefix: deriveUniquePrefix(nextSlug, usedPrefixes),
+                          };
+                        });
                       }}
                       className="w-full px-3 py-2 rounded border border-[#2a3347] bg-[#0d1117] text-sm text-white focus:outline-none focus:border-[#4f6df5]"
                     />

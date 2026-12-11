@@ -1,0 +1,57 @@
+name: C64GameEngine CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  frontend-and-core:
+    name: TypeScript, Vitest & Vite Build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+
+  acme-and-emulator:
+    name: ACME 6502 Build & c64test.py Suite
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install ACME & Python 3
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y acme python3
+      - name: Compile all 7 games and run emulator tests
+        run: make test-all
+      - name: Verify engine_api.inc and c64assert.inc compile cleanly
+        run: |
+          cat << 'EOF' > /tmp/api_assert_smoke.asm
+          ENGINE_USE_API_TABLE = 1
+          ENGINE_USE_ASSERT = 1
+          DEBUG_MODE = 1
+          * = $0801
+          !byte $0B, $08, $0A, $00, $9E, $32, $30, $36, $34, $00, $00, $00
+          * = $0810
+          jmp smoke_entry
+          * = $0813
+          !src "engine.asm"
+          * = $2400
+          smoke_entry:
+              jsr engine_api_vic_init
+              lda #$20
+              jsr assert_zp_game_range
+              lda #$01
+              jsr assert_a_nonzero
+              rts
+          EOF
+          acme -f cbm -o /tmp/api_assert_smoke.prg -I engine /tmp/api_assert_smoke.asm
+          test -s /tmp/api_assert_smoke.prg

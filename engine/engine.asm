@@ -62,5 +62,13 @@
     !src "platformer_player.asm"
 }
 
+!ifdef ENGINE_USE_API_TABLE {
+    !src "engine_api.inc"
+}
+
+!ifdef ENGINE_USE_ASSERT {
+    !src "c64assert.inc"
+}
+
 
 

@@ -24,7 +24,8 @@ import {
   spriteGridToAcmeAsm,
   spriteGridToAcmeMulticolorAsm,
 } from '../utils/c64Utils';
-import { convertPngToC64Sprite } from '../utils/pngToC64';
+import { C64FitMode, C64PaletteId } from '../utils/c64AssetIR';
+import { convertPngToC64Sprite, importSpritemateFile } from '../utils/pngToC64';
 
 interface SpriteStudioViewProps {
   activeProject: GameProject;
@@ -174,29 +175,77 @@ export const SpriteStudioView: React.FC<SpriteStudioViewProps> = ({
   const [copied, setCopied] = useState<string | null>(null);
   const [savedNotice, setSavedNotice] = useState(false);
   const [pngWarning, setPngWarning] = useState<string | null>(null);
+  const [importFit, setImportFit] = useState<C64FitMode>('contain');
+  const [importPalette, setImportPalette] = useState<C64PaletteId>('studio');
+
+  const applyImportedSpriteGrid = (
+    sprMode: 'hires' | 'multicolor',
+    sprPixels: number[][],
+    own: number,
+    mc0: number,
+    mc1: number
+  ) => {
+    if (sprMode === 'multicolor') {
+      const expanded = sprPixels.map((row) => {
+        const outRow: number[] = [];
+        for (const bp of row) {
+          outRow.push((bp >> 1) & 1, bp & 1);
+        }
+        return outRow;
+      });
+      setMulticolorMode(true);
+      setPixels(expanded);
+      setMcol0Id(mc0);
+      setMcol1Id(mc1);
+    } else {
+      setMulticolorMode(false);
+      setPixels(sprPixels);
+    }
+    setColorId(own);
+  };
 
   const handleImportPng = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
     try {
-      const res = await convertPngToC64Sprite(file, multicolorMode ? 'multicolor' : 'hires');
-      if (res.mode === 'multicolor') {
-        const expanded = res.pixels.map((row) => {
-          const outRow: number[] = [];
-          for (const bp of row) {
-            outRow.push((bp >> 1) & 1, bp & 1);
-          }
-          return outRow;
-        });
-        setPixels(expanded);
-      } else {
-        setPixels(res.pixels);
-      }
-      setColorId(res.primaryColor);
+      const res = await convertPngToC64Sprite(file, multicolorMode ? 'multicolor' : 'hires', {
+        fit: importFit,
+        palette: importPalette,
+      });
+      applyImportedSpriteGrid(res.mode, res.pixels, res.primaryColor, res.mcol0, res.mcol1);
       setPngWarning(res.warning);
-    } catch {
-      setPngWarning('Impossibile decodificare il file PNG selezionato.');
+    } catch (err) {
+      setPngWarning(err instanceof Error ? err.message : 'Impossibile decodificare il file PNG selezionato.');
+    }
+  };
+
+  const handleImportSpritemate = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const assets = await importSpritemateFile(file);
+      const first = assets[0];
+      if (!first || !first.frames?.[0]) {
+        setPngWarning('Nessuno sprite valido trovato nel file .spm.');
+        return;
+      }
+      setLabel(`${activeProject.prefix}_${first.id}`.slice(0, 32));
+      applyImportedSpriteGrid(
+        first.mode,
+        first.frames[0].rows,
+        first.colors.own,
+        first.colors.shared?.[0] ?? 15,
+        first.colors.shared?.[1] ?? 2
+      );
+      setPngWarning(
+        assets.length > 1
+          ? `Importato "${first.id}" da Spritemate (${assets.length} sprite trovati nel file .spm).`
+          : null
+      );
+    } catch (err) {
+      setPngWarning(err instanceof Error ? err.message : 'Impossibile leggere il file .spm.');
     }
   };
 
@@ -427,6 +476,27 @@ export const SpriteStudioView: React.FC<SpriteStudioViewProps> = ({
             <BookOpen className="w-3.5 h-3.5" />
             {showGuide ? 'Nascondi Guida' : 'Come Creare Sprite'}
           </button>
+          <select
+            value={importPalette}
+            onChange={(e) => setImportPalette(e.target.value as C64PaletteId)}
+            aria-label="Palette importazione C64"
+            className="px-2 py-2 rounded-lg border border-[#2a3347] bg-[#161b26] text-xs text-[#c9d1d9]"
+          >
+            <option value="studio">Palette Studio</option>
+            <option value="pepto">Palette Pepto</option>
+            <option value="vice">Palette VICE</option>
+          </select>
+          <select
+            value={importFit}
+            onChange={(e) => setImportFit(e.target.value as C64FitMode)}
+            aria-label="Adattamento PNG"
+            className="px-2 py-2 rounded-lg border border-[#2a3347] bg-[#161b26] text-xs text-[#c9d1d9]"
+          >
+            <option value="contain">Fit: Contain</option>
+            <option value="cover">Fit: Cover</option>
+            <option value="pixel-exact">Fit: Pixel-exact</option>
+            <option value="stretch">Fit: Stretch</option>
+          </select>
           <label className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#2a3347] bg-[#161b26] text-xs font-medium text-[#7ee787] hover:border-[#4f6df5] cursor-pointer transition-colors whitespace-nowrap shrink-0">
             <Upload className="w-3.5 h-3.5" />
             Importa PNG
@@ -434,6 +504,16 @@ export const SpriteStudioView: React.FC<SpriteStudioViewProps> = ({
               type="file"
               accept="image/png,image/*"
               onChange={handleImportPng}
+              className="hidden"
+            />
+          </label>
+          <label className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#2a3347] bg-[#161b26] text-xs font-medium text-[#d2a8ff] hover:border-[#4f6df5] cursor-pointer transition-colors whitespace-nowrap shrink-0">
+            <Upload className="w-3.5 h-3.5" />
+            Importa .SPM
+            <input
+              type="file"
+              accept=".spm,application/json"
+              onChange={handleImportSpritemate}
               className="hidden"
             />
           </label>

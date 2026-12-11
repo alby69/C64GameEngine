@@ -184,6 +184,8 @@ const TRIGGER_LABELS: Record<LegoRuleTrigger, string> = {
   on_collision_player_enemy: 'Quando Giocatore o Colpo tocca Nemico',
   on_reach_goal: 'Quando Giocatore raggiunge la cima (Y < 72)',
   on_timer_tick: 'Ogni 64 frame (~1.2s)',
+  on_pickup: 'Quando Giocatore raccoglie un Bonus',
+  on_game_over: 'Quando le Vite arrivano a 0 (Game Over)',
 };
 
 const ACTION_LABELS: Record<LegoRuleActionType, string> = {
@@ -193,6 +195,8 @@ const ACTION_LABELS: Record<LegoRuleActionType, string> = {
   subtract_life: 'Sottrai 1 Vita',
   destroy_enemy: 'Respawn Nemico Colpito',
   respawn_player: 'Riposiziona Giocatore',
+  set_state: 'Imposta Stato Gioco',
+  spawn_bonus: 'Genera Bonus Raccoglibile',
 };
 
 export const LegoCenterViewport: React.FC<LegoCenterViewportProps> = ({

@@ -1,5 +1,77 @@
 import { C64_PALETTE } from './c64Catalog';
 
+export type GameFamilyId = 'shooter' | 'platformer' | 'crosser' | 'paddle' | 'arcade';
+
+export interface GenreProfileSpec {
+  family: GameFamilyId;
+  title: string;
+  defaultTemplateId: LegoTemplateId;
+  summary: string;
+  recommendedModules: string[];
+  defaultScroll: 'none' | 'horizontal' | 'vertical' | 'lanes' | '4way';
+  defaultColorMode: 'hires' | 'multicolor' | 'mixed';
+  movementAxes: ('horizontal' | 'vertical' | '4way')[];
+  exampleGames: string[];
+}
+
+export const GENRE_PROFILES: Record<GameFamilyId, GenreProfileSpec> = {
+  shooter: {
+    family: 'shooter',
+    title: "Shoot 'em up / Difesa Arcade",
+    defaultTemplateId: 'space-shooter',
+    summary: 'Cannone orizzontale o navicella, proiettili con debounce e ondate nemiche con AABB.',
+    recommendedModules: ['vic_driver.asm', 'sprite_mgr.asm', 'collision.asm', 'sid_driver.asm', 'text.asm'],
+    defaultScroll: 'none',
+    defaultColorMode: 'hires',
+    movementAxes: ['horizontal', '4way'],
+    exampleGames: ['space-invaders', 'asteroids'],
+  },
+  platformer: {
+    family: 'platformer',
+    title: 'Platformer a Schermata Fissa',
+    defaultTemplateId: 'platformer-25m',
+    summary: 'Salto parabolico con gravità, piattaforme, scale e pool dinamico di ostacoli.',
+    recommendedModules: ['platformer_player.asm', 'platformer_physics.asm', 'tile_collision_ext.asm', 'object_pool.asm'],
+    defaultScroll: 'none',
+    defaultColorMode: 'mixed',
+    movementAxes: ['horizontal'],
+    exampleGames: ['donkey-kong'],
+  },
+  crosser: {
+    family: 'crosser',
+    title: 'Attraversamento Corsie / Traffico',
+    defaultTemplateId: 'river-crosser',
+    summary: 'Movimento 4-way su corsie parallele scorrevoli, ostacoli continui e meta superiore.',
+    recommendedModules: ['raster_lanes.asm', 'tilemap.asm', 'collision.asm', 'input.asm'],
+    defaultScroll: 'lanes',
+    defaultColorMode: 'multicolor',
+    movementAxes: ['4way'],
+    exampleGames: ['frog'],
+  },
+  paddle: {
+    family: 'paddle',
+    title: 'Ping Pong / Breakout 2D',
+    defaultTemplateId: 'pong-arena',
+    summary: 'Racchette verticali/orizzontali ($D017), fisica rimbalzo con spin e tabellone match.',
+    recommendedModules: ['vic_driver.asm', 'sprite_mgr.asm', 'sid_driver.asm', 'text.asm'],
+    defaultScroll: 'none',
+    defaultColorMode: 'hires',
+    movementAxes: ['vertical', 'horizontal'],
+    exampleGames: ['ping-pong'],
+  },
+  arcade: {
+    family: 'arcade',
+    title: 'Arcade / Esplorazione Libera',
+    defaultTemplateId: 'minimal-arcade',
+    summary: 'Starter flessibile 4-direzioni per labirinti, raccolta oggetti ed esperimenti VIC-II.',
+    recommendedModules: ['vic_driver.asm', 'sprite_mgr.asm', 'input.asm', 'text.asm'],
+    defaultScroll: '4way',
+    defaultColorMode: 'hires',
+    movementAxes: ['4way', 'horizontal', 'vertical'],
+    exampleGames: ['caverne', 'hello'],
+  },
+};
+
 export type LegoTemplateId =
   | 'space-shooter'
   | 'platformer-25m'
@@ -21,7 +93,9 @@ export type LegoRuleTrigger =
   | 'on_fire'
   | 'on_collision_player_enemy'
   | 'on_reach_goal'
-  | 'on_timer_tick';
+  | 'on_timer_tick'
+  | 'on_pickup'
+  | 'on_game_over';
 
 export type LegoRuleActionType =
   | 'shoot_projectile'
@@ -29,7 +103,9 @@ export type LegoRuleActionType =
   | 'add_score'
   | 'subtract_life'
   | 'destroy_enemy'
-  | 'respawn_player';
+  | 'respawn_player'
+  | 'set_state'
+  | 'spawn_bonus';
 
 export interface LegoRuleAction {
   type: LegoRuleActionType;
@@ -52,7 +128,7 @@ export interface LegoComponentInstance {
   x: number; // Pixel X VIC-II (24..312)
   y: number; // Pixel Y VIC-II (50..228)
   color: number; // Indice C64_PALETTE (0..15)
-  spriteSlot: number; //Indice blocco sprite relativo ($80 + spriteSlot)
+  spriteSlot: number; // Indice blocco sprite relativo ($80 + spriteSlot)
   params: {
     speed?: number;
     inputMapping?: 'JOY_ANY' | 'JOY_2' | 'JOY_1' | 'WASD';
@@ -67,13 +143,69 @@ export interface LegoComponentInstance {
   };
 }
 
+export type AssetLicense = 'cc0' | 'cc-by' | 'cc-by-sa' | 'public-domain' | 'original' | 'unknown';
+
+export interface LegoManifestProfile {
+  family: GameFamilyId;
+  subtype?: string;
+  scroll: 'none' | 'horizontal' | 'vertical' | 'lanes' | '4way';
+  colorMode: 'hires' | 'multicolor' | 'mixed';
+  players: number;
+}
+
+export interface LegoManifestProgression {
+  lives: number;
+  levels: number;
+  winScore?: number;
+}
+
+export interface LegoManifestAsset {
+  id: string;
+  kind: 'sprite' | 'charset' | 'tilemap' | 'audio';
+  title: string;
+  source?: string;
+  author?: string;
+  license: AssetLicense;
+  url?: string;
+}
+
+export interface LegoManifestLevel {
+  id: string;
+  name: string;
+  width?: number;
+  height?: number;
+  screenFile?: string;
+}
+
+export interface LegoManifestAudio {
+  id: string;
+  name: string;
+  kind: 'sfx' | 'music';
+  preset?: string;
+}
+
+export interface LegoManifestCredit {
+  author: string;
+  role?: string;
+  license: string;
+  source?: string;
+}
+
+export interface LegoManifestAiMeta {
+  prompt?: string;
+  generator?: string;
+  revision?: number;
+}
+
 export interface LegoProjectManifest {
-  schemaVersion: 1;
+  schemaVersion: 1 | 2;
   projectName: string;
   slug: string;
   prefix: string;
   description: string;
   templateId: LegoTemplateId;
+  profile?: LegoManifestProfile;
+  progression?: LegoManifestProgression;
   screen: {
     borderColor: number;
     bgColor: number;
@@ -83,6 +215,11 @@ export interface LegoProjectManifest {
   };
   components: LegoComponentInstance[];
   rules: LegoRule[];
+  assets?: LegoManifestAsset[];
+  levels?: LegoManifestLevel[];
+  audio?: LegoManifestAudio[];
+  credits?: LegoManifestCredit[];
+  ai?: LegoManifestAiMeta;
 }
 
 export interface LegoParamField {
@@ -908,15 +1045,92 @@ export const LEGO_TEMPLATES: LegoTemplateSpec[] = [
   },
 ];
 
+export function templateToFamily(templateId: LegoTemplateId): GameFamilyId {
+  switch (templateId) {
+    case 'space-shooter':
+      return 'shooter';
+    case 'platformer-25m':
+      return 'platformer';
+    case 'river-crosser':
+      return 'crosser';
+    case 'pong-arena':
+      return 'paddle';
+    default:
+      return 'arcade';
+  }
+}
+
+export const BUILTIN_RESERVED_PREFIXES = ['si', 'ast', 'frog', 'f1', 'dk', 'cav', 'hel', 'pp'];
+
+export function deriveUniquePrefix(slug: string, usedPrefixes: Iterable<string> = BUILTIN_RESERVED_PREFIXES): string {
+  const used = new Set(Array.from(usedPrefixes, (p) => p.toLowerCase()));
+  const parts = slug
+    .toLowerCase()
+    .split(/[-_]+/)
+    .map((p) => p.replace(/[^a-z0-9]/g, ''))
+    .filter(Boolean);
+  const joined = parts.join('') || 'gm';
+
+  const candidates: string[] = [];
+  if (parts.length >= 2) {
+    const initials = parts.map((p) => p[0]).join('').slice(0, 4);
+    if (initials.length >= 2) candidates.push(initials);
+  }
+  candidates.push(joined.slice(0, 3), joined.slice(0, 2), joined.slice(0, 4), joined.slice(0, 5));
+
+  const base = (candidates[0] || joined.slice(0, 3)).padEnd(2, 'x').slice(0, 4);
+  for (const cand of candidates) {
+    if (cand.length >= 2 && !used.has(cand)) return cand;
+  }
+
+  for (let n = 2; n < 100; n++) {
+    const suff = `${base.slice(0, 3)}${n}`.slice(0, 5);
+    if (!used.has(suff)) return suff;
+  }
+  return base;
+}
+
+export function migrateManifestV1ToV2(manifest: LegoProjectManifest): LegoProjectManifest {
+  const m = cloneLegoManifest(manifest);
+  const family = m.profile?.family ?? templateToFamily(m.templateId);
+  const profileSpec = GENRE_PROFILES[family];
+  const hud = m.components.find((c) => c.type === 'ScoreHUD');
+  const lives = m.progression?.lives ?? hud?.params.initialLives ?? 3;
+
+  return {
+    ...m,
+    schemaVersion: 2,
+    profile: m.profile ?? {
+      family,
+      subtype: m.templateId,
+      scroll: profileSpec.defaultScroll,
+      colorMode: profileSpec.defaultColorMode,
+      players: 1,
+    },
+    progression: m.progression ?? {
+      lives,
+      levels: m.levels?.length || 1,
+      ...(family === 'paddle' ? { winScore: lives } : {}),
+    },
+    assets: m.assets ?? [],
+    levels: m.levels ?? [],
+    audio: m.audio ?? [],
+    credits: m.credits ?? [],
+  };
+}
+
 export function cloneLegoManifest(manifest: LegoProjectManifest): LegoProjectManifest {
   return JSON.parse(JSON.stringify(manifest)) as LegoProjectManifest;
 }
 
 /**
- * Converte una descrizione testuale in linguaggio naturale in un manifest Lego
+ * Converte una descrizione testuale in linguaggio naturale in un manifest Lego v2
  * completo e immediatamente compilabile su C64GameEngine.
  */
-export function promptToLegoManifest(promptText: string): LegoProjectManifest {
+export function promptToLegoManifest(
+  promptText: string,
+  usedPrefixes: Iterable<string> = BUILTIN_RESERVED_PREFIXES
+): LegoProjectManifest {
   const q = promptText.toLowerCase();
 
   let baseTemplate: LegoTemplateId = 'space-shooter';
@@ -931,7 +1145,7 @@ export function promptToLegoManifest(promptText: string): LegoProjectManifest {
   }
 
   const tpl = LEGO_TEMPLATES.find((t) => t.id === baseTemplate) ?? LEGO_TEMPLATES[0];
-  const m = cloneLegoManifest(tpl.defaultManifest);
+  const m = migrateManifestV1ToV2(tpl.defaultManifest);
 
   const isFast = /veloce|rapid|fast|turboracer|frenet/.test(q);
   const isSlow = /lent|calm|facil|rilass/.test(q);
@@ -945,9 +1159,8 @@ export function promptToLegoManifest(promptText: string): LegoProjectManifest {
   } else if (baseTemplate === 'river-crosser') {
     m.projectName = 'Frog Crossing 64';
     m.slug = 'frog-crossing';
-    m.prefix = 'fc';
+    m.prefix = deriveUniquePrefix(m.slug, usedPrefixes);
     m.screen.titleLine1 = 'FROG CROSSING 64';
-    // Estrae eventuale numero di corsie (es. "3 corsie")
     const laneMatch = q.match(/(\d+)\s+cors/);
     const laneCount = laneMatch ? Math.max(1, Math.min(4, parseInt(laneMatch[1], 10))) : 2;
     const baseCars = m.components.filter((c) => c.type !== 'TrafficPool');
@@ -973,12 +1186,12 @@ export function promptToLegoManifest(promptText: string): LegoProjectManifest {
   } else if (baseTemplate === 'platformer-25m') {
     m.projectName = 'Kong Runner 64';
     m.slug = 'kong-runner';
-    m.prefix = 'kr';
+    m.prefix = deriveUniquePrefix(m.slug, usedPrefixes);
     m.screen.titleLine1 = 'KONG RUNNER 64';
   } else if (baseTemplate === 'space-shooter') {
     m.projectName = 'Galaxy Blaster 64';
     m.slug = 'galaxy-blaster';
-    m.prefix = 'gb';
+    m.prefix = deriveUniquePrefix(m.slug, usedPrefixes);
     m.screen.titleLine1 = 'GALAXY BLASTER 64';
   }
 
@@ -988,7 +1201,6 @@ export function promptToLegoManifest(promptText: string): LegoProjectManifest {
     }
   }
 
-  // Adatta eventuale colore citato nel prompt
   for (const col of C64_PALETTE) {
     if (col.id > 0 && q.includes(col.name.toLowerCase())) {
       const ply = m.components.find((c) => c.type === 'PlayerEntity' || c.type === 'PlatformerPlayer');
@@ -998,5 +1210,7 @@ export function promptToLegoManifest(promptText: string): LegoProjectManifest {
   }
 
   m.description = `Generato da prompt: "${promptText.trim().slice(0, 90)}"`;
+  m.ai = { prompt: promptText.trim(), generator: 'promptToLegoManifest', revision: 1 };
   return m;
 }
+

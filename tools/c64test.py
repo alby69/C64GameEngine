@@ -870,6 +870,102 @@ def test_donkey_kong(c64, symbols):
     return 0 if ok else 1
 
 
+def test_f1(c64, symbols):
+    loop_pc = symbols.get('f1_main_loop')
+    if loop_pc is None:
+        print("FAIL: f1_main_loop symbol not found")
+        return 1
+
+    print("== 1. titolo Formula 1 ==")
+    if not run_frames(c64, loop_pc, 3):
+        return 1
+    screen_dump = "".join(decode_screen(screen_text(c64.mem, r, 0, 40)) for r in range(25))
+    state0 = c64.mem[symbols.get('F1_STATE', 0x20)]
+    print("   F1_STATE:", state0, "titolo:", "FORMULA 1" in screen_dump)
+    ok_title = state0 == 0 and ("FORMULA 1" in screen_dump)
+
+    print("== 2. menu selezione circuito e scuderia ==")
+    if not run_frames(c64, loop_pc, 2, joystick=0xEF):  # FIRE
+        return 1
+    state1 = c64.mem[symbols.get('F1_STATE', 0x20)]
+    if not run_frames(c64, loop_pc, 2, joystick=0xFF):
+        return 1
+    circ0 = c64.mem[symbols.get('F1_CIRCUIT', 0x25)]
+    if not run_frames(c64, loop_pc, 2, joystick=0xFD):  # DOWN -> circuit+1
+        return 1
+    circ1 = c64.mem[symbols.get('F1_CIRCUIT', 0x25)]
+    print("   F1_STATE:", state1, "F1_CIRCUIT:", circ0, "->", circ1)
+    ok_menu = state1 == 1 and circ1 != circ0
+
+    print("== 3. avvio gara, sterzo e accelerazione ==")
+    if not run_frames(c64, loop_pc, 2, joystick=0xEF):  # FIRE -> race
+        return 1
+    state2 = c64.mem[symbols.get('F1_STATE', 0x20)]
+    px0 = c64.mem[symbols.get('F1_PLAYER_X', 0x2B)]
+    if not run_frames(c64, loop_pc, 6, joystick=0xF7):  # RIGHT
+        return 1
+    px1 = c64.mem[symbols.get('F1_PLAYER_X', 0x2B)]
+    spd0 = c64.mem[symbols.get('F1_SPEED', 0x23)]
+    if not run_frames(c64, loop_pc, 6, joystick=0xFE):  # UP -> accel
+        return 1
+    spd1 = c64.mem[symbols.get('F1_SPEED', 0x23)]
+    print("   F1_STATE:", state2, "X:", px0, "->", px1, "SPEED:", spd0, "->", spd1)
+    ok_race = state2 == 2 and px1 > px0 and spd1 > spd0
+
+    print("== 4. 90 frame di gara senza errori ==")
+    if not run_frames(c64, loop_pc, 90):
+        return 1
+    print("   cicli eseguiti:", c64.cycles)
+
+    ok = ok_title and ok_menu and ok_race
+    print("RISULTATO:", "TUTTI I TEST SUPERATI" if ok else "FALLITO")
+    return 0 if ok else 1
+
+
+def test_caverne(c64, symbols):
+    loop_pc = symbols.get('caverne_loop')
+    if loop_pc is None:
+        print("FAIL: caverne_loop symbol not found")
+        return 1
+
+    print("== 1. titolo Caverne Perdute ==")
+    if not run_frames(c64, loop_pc, 3):
+        return 1
+    screen_dump = "".join(decode_screen(screen_text(c64.mem, r, 0, 40)) for r in range(25))
+    state0 = c64.mem[symbols.get('CAVERNE_STATE', 0x20)]
+    print("   CAVERNE_STATE:", state0, "titolo:", "CAVERNE" in screen_dump)
+    ok_title = state0 == 0 and ("CAVERNE" in screen_dump)
+
+    print("== 2. avvio partita con FIRE e HP iniziali ==")
+    if not run_frames(c64, loop_pc, 2, joystick=0xEF):  # FIRE
+        return 1
+    state1 = c64.mem[symbols.get('CAVERNE_STATE', 0x20)]
+    hp = c64.mem[symbols.get('CAVERNE_HP', 0x22)]
+    print("   CAVERNE_STATE:", state1, "HP:", hp)
+    ok_start = state1 == 1 and hp == 5
+
+    print("== 3. movimento 4-direzioni giocatore ==")
+    px0 = c64.mem[symbols.get('CAVERNE_PLAYER_X', 0x26)]
+    py0 = c64.mem[symbols.get('CAVERNE_PLAYER_Y', 0x28)]
+    if not run_frames(c64, loop_pc, 5, joystick=0xF7):  # RIGHT
+        return 1
+    if not run_frames(c64, loop_pc, 5, joystick=0xFD):  # DOWN
+        return 1
+    px1 = c64.mem[symbols.get('CAVERNE_PLAYER_X', 0x26)]
+    py1 = c64.mem[symbols.get('CAVERNE_PLAYER_Y', 0x28)]
+    print("   X:", px0, "->", px1, "Y:", py0, "->", py1)
+    ok_move = px1 > px0 and py1 > py0
+
+    print("== 4. 90 frame di esplorazione senza errori ==")
+    if not run_frames(c64, loop_pc, 90):
+        return 1
+    print("   cicli eseguiti:", c64.cycles)
+
+    ok = ok_title and ok_start and ok_move
+    print("RISULTATO:", "TUTTI I TEST SUPERATI" if ok else "FALLITO")
+    return 0 if ok else 1
+
+
 def test_hello(c64, symbols):
     loop_pc = symbols.get('hello_loop') or symbols.get('hello_main_loop')
     if loop_pc is None:
@@ -899,7 +995,11 @@ def main():
     parser = argparse.ArgumentParser(description="Smoke test 6502 per giochi C64 Game Engine")
     parser.add_argument("prg", help="Percorso del file .prg compilato")
     parser.add_argument("symbols", nargs="?", default="", help="File dei simboli ACME (-l)")
-    parser.add_argument("--game", default="auto", help="Slug gioco (auto, space-invaders, asteroids, frog, donkey-kong, hello)")
+    parser.add_argument(
+        "--game",
+        default="auto",
+        help="Slug gioco (auto, space-invaders, asteroids, frog, f1, donkey-kong, caverne, hello)",
+    )
     args = parser.parse_args()
 
     c64 = C64(args.prg)
@@ -928,8 +1028,12 @@ def main():
             game = "asteroids"
         elif "frog_main_loop" in symbols:
             game = "frog"
+        elif "f1_main_loop" in symbols:
+            game = "f1"
         elif "dk_main_loop" in symbols:
             game = "donkey-kong"
+        elif "caverne_loop" in symbols:
+            game = "caverne"
         elif "hello_loop" in symbols or "hello_main_loop" in symbols:
             game = "hello"
         else:
@@ -941,8 +1045,12 @@ def main():
         return test_asteroids(c64, symbols)
     if game == "frog":
         return test_frog(c64, symbols)
+    if game == "f1":
+        return test_f1(c64, symbols)
     if game == "donkey-kong":
         return test_donkey_kong(c64, symbols)
+    if game == "caverne":
+        return test_caverne(c64, symbols)
     if game == "hello":
         return test_hello(c64, symbols)
     return test_generic(c64, symbols)

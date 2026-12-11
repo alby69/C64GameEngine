@@ -1,30 +1,44 @@
-import { C64_PALETTE } from '../data/c64Catalog';
+import {
+  C64Asset,
+  C64AssetMode,
+  C64FitMode,
+  C64PaletteId,
+  C64ResampleMode,
+  MAX_IMAGE_DIM,
+  RgbaBuffer,
+  SpriteConvertOutput,
+  TilesetConvertOptions,
+  TilesetConvertOutput,
+  convertRgbaToC64Sprite,
+  convertRgbaToC64Tileset,
+  parseSpritemateJson,
+} from './c64AssetIR';
 
 export interface PngSpriteConversionResult {
-  mode: 'hires' | 'multicolor';
+  asset: C64Asset;
+  mode: C64AssetMode;
   pixels: number[][]; // 21x24 (0/1) per hires o 21x12 (0..3) per multicolor
   primaryColor: number;
+  mcol0: number;
+  mcol1: number;
   distinctColors: number;
+  errorPixels: number;
   warning: string | null;
 }
 
-function nearestC64Color(r: number, g: number, b: number): number {
-  let bestId = 1;
-  let bestDist = Infinity;
-  for (const c of C64_PALETTE) {
-    const cr = parseInt(c.hex.slice(1, 3), 16);
-    const cg = parseInt(c.hex.slice(3, 5), 16);
-    const cb = parseInt(c.hex.slice(5, 7), 16);
-    const d = (r - cr) ** 2 + (g - cg) ** 2 + (b - cb) ** 2;
-    if (d < bestDist) {
-      bestDist = d;
-      bestId = c.id;
-    }
-  }
-  return bestId;
+export interface PngSpriteOptions {
+  fit?: C64FitMode;
+  resample?: C64ResampleMode;
+  palette?: C64PaletteId;
+  alphaThreshold?: number;
+  transparentColorHex?: string;
+  sharedColors?: [number, number];
 }
 
-async function sampleImageFile(file: File, width: number, height: number): Promise<Uint8ClampedArray> {
+export async function decodeImageFileToRgba(file: File): Promise<RgbaBuffer> {
+  if (file.size > 16 * 1024 * 1024) {
+    throw new Error('File immagine troppo grande (limite 16 MB).');
+  }
   const url = URL.createObjectURL(file);
   try {
     const img = await new Promise<HTMLImageElement>((resolve, reject) => {
@@ -33,137 +47,121 @@ async function sampleImageFile(file: File, width: number, height: number): Promi
       el.onerror = () => reject(new Error('Impossibile leggere immagine PNG'));
       el.src = url;
     });
+    const w = img.naturalWidth || img.width;
+    const h = img.naturalHeight || img.height;
+    if (w <= 0 || h <= 0 || w > MAX_IMAGE_DIM || h > MAX_IMAGE_DIM) {
+      throw new Error(`Dimensioni immagine non valide (${w}x${h}; max ${MAX_IMAGE_DIM}x${MAX_IMAGE_DIM}).`);
+    }
     const canvas = document.createElement('canvas');
-    canvas.width = width;
-    canvas.height = height;
+    canvas.width = w;
+    canvas.height = h;
     const ctx = canvas.getContext('2d');
     if (!ctx) throw new Error('Canvas 2D non disponibile');
     ctx.imageSmoothingEnabled = false;
-    ctx.clearRect(0, 0, width, height);
-    ctx.drawImage(img, 0, 0, width, height);
-    return ctx.getImageData(0, 0, width, height).data;
+    ctx.clearRect(0, 0, w, h);
+    ctx.drawImage(img, 0, 0, w, h);
+    return {
+      width: w,
+      height: h,
+      data: ctx.getImageData(0, 0, w, h).data,
+    };
   } finally {
     URL.revokeObjectURL(url);
   }
 }
 
 /**
- * Converte un file PNG in una griglia sprite 24x21 hires o 12x21 multicolore C64,
- * rilevando l'eventuale superamento dei vincoli colore VIC-II.
+ * Converte un file PNG in una griglia sprite 24x21 hires o 12x21 multicolore C64 + IR C64Asset,
+ * preservando il nero reale (#000000), i colori condivisi $D025/$D026 e la distanza percettiva CIE Lab.
  */
 export async function convertPngToC64Sprite(
   file: File,
-  mode: 'hires' | 'multicolor'
+  mode: C64AssetMode,
+  options: PngSpriteOptions = {}
 ): Promise<PngSpriteConversionResult> {
-  const w = mode === 'multicolor' ? 12 : 24;
-  const h = 21;
-  const rgba = await sampleImageFile(file, w, h);
-
-  const colorCounts = new Map<number, number>();
-  const rawIds: number[][] = [];
-
-  for (let y = 0; y < h; y++) {
-    const row: number[] = [];
-    for (let x = 0; x < w; x++) {
-      const idx = (y * w + x) * 4;
-      const a = rgba[idx + 3];
-      if (a < 64) {
-        row.push(-1); // trasparente
-        continue;
-      }
-      const r = rgba[idx];
-      const g = rgba[idx + 1];
-      const b = rgba[idx + 2];
-      // Tratta il nero quasi puro su sfondo pieno come trasparente solo se alpha non usato?
-      // Manteniamo trasparente se alpha < 64 o se luminosità bassissima < 18
-      if (r + g + b < 24) {
-        row.push(-1);
-        continue;
-      }
-      const c64Id = nearestC64Color(r, g, b);
-      row.push(c64Id);
-      colorCounts.set(c64Id, (colorCounts.get(c64Id) ?? 0) + 1);
-    }
-    rawIds.push(row);
-  }
-
-  const ranked = [...colorCounts.entries()].sort((a, b) => b[1] - a[1]);
-  const primaryColor = ranked[0]?.[0] ?? 1;
-  const distinctColors = ranked.length;
-
-  if (mode === 'hires') {
-    const pixels = rawIds.map((row) => row.map((id) => (id >= 0 ? 1 : 0)));
-    return {
-      mode,
-      pixels,
-      primaryColor,
-      distinctColors,
-      warning:
-        distinctColors > 1
-          ? `Trovati ${distinctColors} colori nell'immagine: in modalità Hires lo sprite VIC-II supporta 1 solo colore attivo (${C64_PALETTE[primaryColor]?.name}). Passa a Multicolor ($D01C) o riduci i colori.`
-          : null,
-    };
-  }
-
-  // Multicolore: mappa i 3 colori più frequenti ai bitpair 10 (primario), 01 (MCOL0), 11 (MCOL1)
-  const top3 = ranked.slice(0, 3).map((e) => e[0]);
-  const pixels = rawIds.map((row) =>
-    row.map((id) => {
-      if (id < 0) return 0;
-      if (id === top3[0]) return 2; // bitpair 10 = colore sprite
-      if (id === top3[1]) return 1; // bitpair 01 = MCOL0
-      return 3; // bitpair 11 = MCOL1
-    })
-  );
+  const rgba = await decodeImageFileToRgba(file);
+  const res: SpriteConvertOutput = convertRgbaToC64Sprite(rgba, {
+    id: file.name.replace(/\.[^.]+$/, '').replace(/[^a-z0-9_]+/gi, '_').toLowerCase() || 'spr_png',
+    mode,
+    fit: options.fit,
+    resample: options.resample,
+    palette: options.palette,
+    alphaThreshold: options.alphaThreshold,
+    transparentColorHex: options.transparentColorHex,
+    sharedColors: options.sharedColors,
+    sourceRef: file.name,
+  });
 
   return {
-    mode,
-    pixels,
-    primaryColor,
-    distinctColors,
-    warning:
-      distinctColors > 3
-        ? `Vincolo VIC-II Multicolor superato (${distinctColors} colori rilevati, max 3 + trasparente): ridotto automaticamente ai 3 toni principali.`
-        : null,
+    asset: res.asset,
+    mode: res.mode,
+    pixels: res.pixels,
+    primaryColor: res.primaryColor,
+    mcol0: res.mcol0,
+    mcol1: res.mcol1,
+    distinctColors: res.distinctColors,
+    errorPixels: res.errorPixels,
+    warning: res.warning,
   };
 }
 
 /**
- * Converte un file PNG in un carattere/tile 8x8 ($3000) con avviso sul vincolo 2 colori per cella 8x8.
+ * Converte un file PNG in un carattere/tile 8x8 ($3000) o 4x8 multicolor usando CIE Lab e nero reale valido.
  */
-export async function convertPngToC64CharTile(file: File): Promise<{
+export async function convertPngToC64CharTile(
+  file: File,
+  options: { mode?: C64AssetMode; palette?: C64PaletteId; bgColor?: number } = {}
+): Promise<{
+  asset: C64Asset;
   pixels: number[][];
+  cellColor: number;
   distinctColors: number;
   warning: string | null;
 }> {
-  const rgba = await sampleImageFile(file, 8, 8);
-  const pixels: number[][] = [];
-  const colorCounts = new Map<number, number>();
+  const rgba = await decodeImageFileToRgba(file);
+  // Per un singolo tile ridimensiona a 8x8 se l'immagine sorgente non è già multiplo esatto
+  const cellRes = convertRgbaToC64Tileset(rgba, {
+    id: file.name.replace(/\.[^.]+$/, '').toLowerCase() || 'char_png',
+    mode: options.mode ?? 'hires',
+    palette: options.palette ?? 'studio',
+    bgColor: options.bgColor ?? 0,
+    deduplicate: false,
+    sourceRef: file.name,
+  });
 
-  for (let y = 0; y < 8; y++) {
-    const row: number[] = [];
-    for (let x = 0; x < 8; x++) {
-      const idx = (y * 8 + x) * 4;
-      const a = rgba[idx + 3];
-      const lum = (rgba[idx] + rgba[idx + 1] + rgba[idx + 2]) / 3;
-      if (a >= 64 && lum >= 48) {
-        row.push(1);
-        const id = nearestC64Color(rgba[idx], rgba[idx + 1], rgba[idx + 2]);
-        colorCounts.set(id, (colorCounts.get(id) ?? 0) + 1);
-      } else {
-        row.push(0);
-      }
-    }
-    pixels.push(row);
-  }
-
-  const distinctColors = colorCounts.size;
-  return {
-    pixels,
-    distinctColors,
-    warning:
-      distinctColors > 1
-        ? `Vincolo cella 8x8 C64: rilevati ${distinctColors} colori di primo piano (una cella Hires supporta 1 colore ink + 1 colore sfondo).`
-        : null,
+  const firstTile = cellRes.tiles[0] ?? {
+    id: 0,
+    pixels: Array.from({ length: 8 }, () => Array.from({ length: 8 }, () => 0)),
+    cellColor: 1,
   };
+
+  return {
+    asset: cellRes.asset,
+    pixels: firstTile.pixels,
+    cellColor: firstTile.cellColor,
+    distinctColors: cellRes.issues.some((i) => i.code === 'CHR-001') ? 2 : 1,
+    warning: cellRes.issues[0]?.message ?? null,
+  };
+}
+
+/**
+ * Converte un intero PNG (es. 320x200 o tileset multiplo di 8x8) in tileset deduplicato + mappa schermo (R3.11).
+ */
+export async function convertPngToC64Tileset(
+  file: File,
+  options: TilesetConvertOptions
+): Promise<TilesetConvertOutput> {
+  const rgba = await decodeImageFileToRgba(file);
+  return convertRgbaToC64Tileset(rgba, {
+    ...options,
+    sourceRef: options.sourceRef ?? file.name,
+  });
+}
+
+export async function importSpritemateFile(file: File): Promise<C64Asset[]> {
+  if (file.size > 4 * 1024 * 1024) {
+    throw new Error('File Spritemate .spm troppo grande (limite 4 MB).');
+  }
+  const text = await file.text();
+  return parseSpritemateJson(text);
 }

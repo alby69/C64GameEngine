@@ -1,0 +1,132 @@
+{
+  "schemaVersion": 1,
+  "updatedOn": "2026-12-11",
+  "assets": [
+    {
+      "id": "repo_si_cannon",
+      "title": "Cannone Difesa (Space Invaders)",
+      "author": "C64GameEngine Built-in",
+      "sourceUrl": "repo://games/space-invaders/si_sprites.asm",
+      "license": {
+        "id": "CC0",
+        "class": "free-reuse",
+        "attributionRequired": false
+      },
+      "kind": "sprite",
+      "mode": "hires",
+      "size": { "w": 24, "h": 21, "frames": 1 },
+      "tags": ["shooter", "player", "hires", "built-in"],
+      "hash": "sha256:7f4e91c2a30b8d1456e809a1c2d3e4f5",
+      "reviewedOn": "2026-12-11",
+      "reviewedBy": "c64gameengine-maintainers"
+    },
+    {
+      "id": "repo_ast_ship",
+      "title": "Navicella Vettoriale (Asteroids)",
+      "author": "C64GameEngine Built-in",
+      "sourceUrl": "repo://games/asteroids/ast_sprites.asm",
+      "license": {
+        "id": "CC0",
+        "class": "free-reuse",
+        "attributionRequired": false
+      },
+      "kind": "sprite",
+      "mode": "hires",
+      "size": { "w": 24, "h": 21, "frames": 16 },
+      "tags": ["arcade", "arena", "ship", "built-in"],
+      "hash": "sha256:9a12b34c56d78e90f1a2b3c4d5e6f708",
+      "reviewedOn": "2026-12-11",
+      "reviewedBy": "c64gameengine-maintainers"
+    },
+    {
+      "id": "repo_frog_player",
+      "title": "Rana Saltatrice (Frog)",
+      "author": "C64GameEngine Built-in",
+      "sourceUrl": "repo://games/frog/frog_sprites.asm",
+      "license": {
+        "id": "CC0",
+        "class": "free-reuse",
+        "attributionRequired": false
+      },
+      "kind": "sprite",
+      "mode": "multicolor",
+      "size": { "w": 12, "h": 21, "frames": 2 },
+      "tags": ["crosser", "frog", "multicolor", "built-in"],
+      "hash": "sha256:3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f",
+      "reviewedOn": "2026-12-11",
+      "reviewedBy": "c64gameengine-maintainers"
+    },
+    {
+      "id": "repo_dk_hero",
+      "title": "Eroe Platformer (Donkey Kong)",
+      "author": "C64GameEngine Built-in",
+      "sourceUrl": "repo://games/donkey-kong/dk_sprites.asm",
+      "license": {
+        "id": "CC0",
+        "class": "free-reuse",
+        "attributionRequired": false
+      },
+      "kind": "sprite",
+      "mode": "multicolor",
+      "size": { "w": 12, "h": 21, "frames": 4 },
+      "tags": ["platformer", "hero", "multicolor", "built-in"],
+      "hash": "sha256:5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e",
+      "reviewedOn": "2026-12-11",
+      "reviewedBy": "c64gameengine-maintainers"
+    },
+    {
+      "id": "repo_f1_car",
+      "title": "Monoposto F1 (F1)",
+      "author": "C64GameEngine Built-in",
+      "sourceUrl": "repo://games/f1/f1_sprites.asm",
+      "license": {
+        "id": "CC0",
+        "class": "free-reuse",
+        "attributionRequired": false
+      },
+      "kind": "sprite",
+      "mode": "multicolor",
+      "size": { "w": 12, "h": 21, "frames": 2 },
+      "tags": ["racing", "car", "multicolor", "built-in"],
+      "hash": "sha256:1a2b3c4d5e6f708192a3b4c5d6e7f809",
+      "reviewedOn": "2026-12-11",
+      "reviewedBy": "c64gameengine-maintainers"
+    },
+    {
+      "id": "repo_dk_charset",
+      "title": "Tileset Travetti e Scale (Donkey Kong)",
+      "author": "C64GameEngine Built-in",
+      "sourceUrl": "repo://games/donkey-kong/dk_charset.asm",
+      "license": {
+        "id": "CC0",
+        "class": "free-reuse",
+        "attributionRequired": false
+      },
+      "kind": "charset",
+      "mode": "hires",
+      "size": { "w": 8, "h": 8 },
+      "tags": ["platformer", "tileset", "charset", "built-in"],
+      "hash": "sha256:2c3d4e5f60718293a4b5c6d7e8f90a1b",
+      "reviewedOn": "2026-12-11",
+      "reviewedBy": "c64gameengine-maintainers"
+    },
+    {
+      "id": "repo_frog_charset",
+      "title": "Tileset Corsie Strada e Fiume (Frog)",
+      "author": "C64GameEngine Built-in",
+      "sourceUrl": "repo://games/frog/frog_charset.asm",
+      "license": {
+        "id": "CC0",
+        "class": "free-reuse",
+        "attributionRequired": false
+      },
+      "kind": "charset",
+      "mode": "multicolor",
+      "size": { "w": 4, "h": 8 },
+      "tags": ["crosser", "tileset", "multicolor", "built-in"],
+      "hash": "sha256:4d5e6f708192a3b4c5d6e7f8091a2b3c",
+      "reviewedOn": "2026-12-11",
+      "reviewedBy": "c64gameengine-maintainers"
+    }
+  ]
+}

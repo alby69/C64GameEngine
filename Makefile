@@ -58,7 +58,7 @@ test: $(TARGET)
 	$(PYTHON) tools/c64test.py $(TARGET) $(SYMBOLS) --game $(GAME)
 
 test-all:
-	@for g in space-invaders asteroids frog f1 donkey-kong hello; do \
+	@for g in space-invaders asteroids frog f1 donkey-kong caverne hello; do \
 		echo ">>> Testing $$g <<<"; \
 		$(MAKE) test GAME=$$g || exit 1; \
 	done
@@ -89,7 +89,7 @@ help:
 	@echo "  make                 compila games/space-invaders"
 	@echo "  make game GAME=x     compila games/x"
 	@echo "  make test GAME=x     compila e verifica games/x con c64test.py"
-	@echo "  make test-all        esegue la suite completa (space-invaders, asteroids, frog, f1, donkey-kong, hello)"
+	@echo "  make test-all        esegue la suite completa (space-invaders, asteroids, frog, f1, donkey-kong, caverne, hello)"
 	@echo "  make docker-build    compila dentro Docker (ACME incluso)"
 	@echo "  make docker-test     compila e verifica dentro Docker"
 	@echo "  make list-games      elenca i giochi disponibili"

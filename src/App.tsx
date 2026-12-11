@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { BUILTIN_PROJECTS, GameProject } from './data/c64Catalog';
 import { WorkspaceView } from './components/WorkspaceView';
 import { WizardView } from './components/WizardView';
@@ -12,30 +12,38 @@ import { HelpView } from './components/HelpView';
 import { CharTile, createInitialCharsetForProject } from './utils/charsetData';
 import { LEGO_TEMPLATES } from './data/legoRegistry';
 import { generateProjectFromManifest } from './utils/legoCodegen';
+import {
+  LEGACY_LOCAL_STORAGE_KEY,
+  loadPersistedStudioSnapshot,
+  savePersistedStudioSnapshot,
+} from './utils/projectStorage';
 
 type StudioTab = 'workspace' | 'wizard' | 'editor' | 'sid' | 'roadmap' | 'help';
 type EditorSubTab = 'sprites' | 'charset' | 'screen' | 'levels';
-
-const STORAGE_KEY = 'c64_game_engine_projects_v1';
 
 function createDefaultPingPongProject(): GameProject {
   const pongTpl = LEGO_TEMPLATES.find((t) => t.id === 'pong-arena') ?? LEGO_TEMPLATES[0];
   return generateProjectFromManifest(pongTpl.defaultManifest);
 }
 
+function mergeWithBuiltInProjects(custom: GameProject[]): GameProject[] {
+  const defaultPong = createDefaultPingPongProject();
+  const builtInIds = new Set(BUILTIN_PROJECTS.map((p) => p.id));
+  const filteredCustom = custom.filter((p) => p && p.id && !builtInIds.has(p.id));
+  const hasPong = filteredCustom.some((p) => p.id === defaultPong.id);
+  return hasPong
+    ? [...BUILTIN_PROJECTS, ...filteredCustom]
+    : [...BUILTIN_PROJECTS, defaultPong, ...filteredCustom];
+}
+
 function loadInitialProjects(): GameProject[] {
   const defaultPong = createDefaultPingPongProject();
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const raw = localStorage.getItem(LEGACY_LOCAL_STORAGE_KEY);
     if (!raw) return [...BUILTIN_PROJECTS, defaultPong];
     const custom: GameProject[] = JSON.parse(raw);
     if (!Array.isArray(custom)) return [...BUILTIN_PROJECTS, defaultPong];
-    const builtInIds = new Set(BUILTIN_PROJECTS.map((p) => p.id));
-    const filteredCustom = custom.filter((p) => p && p.id && !builtInIds.has(p.id));
-    const hasPong = filteredCustom.some((p) => p.id === defaultPong.id);
-    return hasPong
-      ? [...BUILTIN_PROJECTS, ...filteredCustom]
-      : [...BUILTIN_PROJECTS, defaultPong, ...filteredCustom];
+    return mergeWithBuiltInProjects(custom);
   } catch {
     return [...BUILTIN_PROJECTS, defaultPong];
   }
@@ -53,15 +61,34 @@ function App() {
     }
     return map;
   });
+  const idbHydratedRef = useRef(false);
 
   useEffect(() => {
-    try {
-      const customOnly = projects.filter((p) => !p.isBuiltIn);
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(customOnly));
-    } catch {
-      // Ignore storage quota issues
-    }
-  }, [projects]);
+    let cancelled = false;
+    loadPersistedStudioSnapshot().then((snap) => {
+      if (cancelled) return;
+      if (snap) {
+        if (snap.customProjects.length > 0) {
+          setProjects(mergeWithBuiltInProjects(snap.customProjects));
+        }
+        if (snap.charsetsByProject && Object.keys(snap.charsetsByProject).length > 0) {
+          setCharsetsByProject((prev) => ({ ...prev, ...snap.charsetsByProject }));
+        }
+      }
+      idbHydratedRef.current = true;
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!idbHydratedRef.current) return;
+    const customOnly = projects.filter((p) => !p.isBuiltIn);
+    void savePersistedStudioSnapshot(customOnly, charsetsByProject);
+  }, [projects, charsetsByProject]);
+
+  const usedPrefixes = useMemo(() => projects.map((p) => p.prefix), [projects]);
 
   const activeProject = projects.find((p) => p.id === activeProjectId) ?? projects[0];
   const activeCharset =
@@ -272,15 +299,30 @@ function App() {
           <WorkspaceView
             projects={projects}
             activeProjectId={activeProject.id}
+            activeCharset={activeCharset}
             onSelectProject={setActiveProjectId}
             onUpdateFileContent={handleUpdateFileContent}
             onUpdateProject={handleUpdateProject}
+            onImportProject={(importedProject, importedCharset) => {
+              setProjects((prev) => {
+                const exists = prev.some((p) => p.id === importedProject.id);
+                return exists
+                  ? prev.map((p) => (p.id === importedProject.id ? importedProject : p))
+                  : [...prev, importedProject];
+              });
+              setCharsetsByProject((prev) => ({
+                ...prev,
+                [importedProject.id]:
+                  importedCharset ?? prev[importedProject.id] ?? createInitialCharsetForProject(importedProject.slug),
+              }));
+              setActiveProjectId(importedProject.id);
+            }}
             onResetProject={handleResetProject}
             onOpenWizard={() => setActiveTab('wizard')}
           />
         )}
 
-        {activeTab === 'wizard' && <WizardView onCreateProject={handleCreateProject} />}
+        {activeTab === 'wizard' && <WizardView onCreateProject={handleCreateProject} usedPrefixes={usedPrefixes} />}
 
         {activeTab === 'editor' && (
           <div className="space-y-6">

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   AlertTriangle,
@@ -16,6 +16,7 @@ import {
   RotateCcw,
   Sliders,
   Sparkles,
+  Upload,
 } from 'lucide-react';
 import {
   C64_PALETTE,
@@ -36,12 +37,16 @@ import {
 import { assembleProject, downloadBinaryFile } from '../utils/acmeAssembler';
 import { EmulatorSnapshot } from '../utils/c64Emulator';
 import { analyzeProjectAsm, downloadTextFile } from '../utils/c64Utils';
+import { CharTile } from '../utils/charsetData';
 import { buildD64DiskImage } from '../utils/d64Builder';
 import {
   generateProjectFromManifest,
   inferLegoManifestFromProject,
   parseLegoManifest,
 } from '../utils/legoCodegen';
+import { validateManifest } from '../utils/manifestValidator';
+import { generateCreditsText } from '../utils/c64AssetIR';
+import { exportProjectArchiveJson, parseImportedProjectArchive } from '../utils/projectStorage';
 import { C64Monitor, LiveHardwareState } from './C64Monitor';
 import {
   LegoCenterViewport,
@@ -52,9 +57,11 @@ import {
 interface WorkspaceViewProps {
   projects: GameProject[];
   activeProjectId: string;
+  activeCharset?: CharTile[];
   onSelectProject: (id: string) => void;
   onUpdateFileContent: (projectId: string, fileId: string, newContent: string) => void;
   onUpdateProject?: (updatedProject: GameProject) => void;
+  onImportProject?: (project: GameProject, charset?: CharTile[]) => void;
   onResetProject: (projectId: string) => void;
   onOpenWizard: () => void;
 }
@@ -78,12 +85,16 @@ function getAsmLineClass(line: string): string {
 export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
   projects,
   activeProjectId,
+  activeCharset,
   onSelectProject,
   onUpdateFileContent,
   onUpdateProject,
+  onImportProject,
   onResetProject,
   onOpenWizard,
 }) => {
+  const importInputRef = useRef<HTMLInputElement | null>(null);
+  const [importError, setImportError] = useState<string | null>(null);
   const activeProject = projects.find((p) => p.id === activeProjectId) ?? projects[0];
   const allFiles: VirtualFile[] = useMemo(
     () => [...activeProject.files, ...ENGINE_FILES, ...DOC_FILES],
@@ -223,6 +234,10 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
 
   const diagnostics = useMemo(() => analyzeProjectAsm(activeProject), [activeProject]);
   const assembly = useMemo(() => assembleProject(activeProject, ENGINE_FILES), [activeProject]);
+  const manifestValidation = useMemo(
+    () => (draftManifest ? validateManifest(draftManifest, activeProject) : null),
+    [draftManifest, activeProject]
+  );
 
   // Calcola snapshot live memoria 6502 combinando PRG compilato + stato monitor
   const liveMemoryRows = useMemo(() => {
@@ -800,7 +815,79 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                   .symbols
                 </button>
               )}
+              <button
+                type="button"
+                onClick={() => {
+                  const archiveJson = exportProjectArchiveJson(activeProject, activeCharset);
+                  downloadTextFile(`${gameFileSlug}.c64proj.json`, archiveJson);
+                }}
+                title="Esporta archivio completo progetto + charset in JSON (R0.7)"
+                className="inline-flex items-center gap-1 px-2 py-1.5 rounded border border-[#2a3347] bg-[#161b26] hover:border-[#445373] text-[11px] font-mono text-[#c9d1d9] hover:text-white whitespace-nowrap shrink-0"
+              >
+                <Download className="w-3 h-3" />
+                .json
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  if (manifestValidation && !manifestValidation.canExportPublic) {
+                    setImportError(
+                      'Esportazione pubblica CREDITS.txt bloccata: sono presenti asset con licenza "unknown" o non approvata (vedi ispettore ACME).'
+                    );
+                    setInspectorTab('build');
+                    return;
+                  }
+                  const creditsTxt = generateCreditsText(
+                    activeProject.title,
+                    draftManifest?.assets ?? [],
+                    draftManifest?.credits
+                  );
+                  downloadTextFile('CREDITS.txt', creditsTxt);
+                }}
+                title="Genera CREDITS.txt con attribuzioni e controllo licenze (R3.5)"
+                className="inline-flex items-center gap-1 px-2 py-1.5 rounded border border-[#2a3347] bg-[#161b26] hover:border-[#445373] text-[11px] font-mono text-[#c9d1d9] hover:text-white whitespace-nowrap shrink-0"
+              >
+                CREDITS.txt
+              </button>
+              {onImportProject && (
+                <>
+                  <input
+                    ref={importInputRef}
+                    type="file"
+                    accept=".json,application/json"
+                    className="hidden"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      if (!file) return;
+                      const reader = new FileReader();
+                      reader.onload = () => {
+                        const res = parseImportedProjectArchive(String(reader.result ?? ''));
+                        if (res.ok && res.bundle) {
+                          setImportError(null);
+                          onImportProject(res.bundle.project, res.bundle.charset);
+                        } else {
+                          setImportError(res.error ?? 'Errore importazione archivio JSON');
+                        }
+                      };
+                      reader.readAsText(file);
+                      e.target.value = '';
+                    }}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => importInputRef.current?.click()}
+                    title="Importa archivio progetto (.json)"
+                    className="inline-flex items-center gap-1 px-2 py-1.5 rounded border border-[#2a3347] bg-[#161b26] hover:border-[#445373] text-[11px] font-mono text-[#c9d1d9] hover:text-white whitespace-nowrap shrink-0"
+                  >
+                    <Upload className="w-3 h-3" />
+                    Importa
+                  </button>
+                </>
+              )}
             </div>
+            {importError && (
+              <div className="w-full text-[11px] text-[#f85149] mt-1">{importError}</div>
+            )}
           </div>
 
           <div className="flex items-center gap-1 p-1 rounded bg-[#0d1117] border border-[#2a3347]">
@@ -849,7 +936,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                   : 'text-[#8b949e] hover:text-white'
               }`}
             >
-              ACME ({diagnostics.length})
+              ACME ({diagnostics.length + (manifestValidation?.issues.length ?? 0)})
             </button>
           </div>
 
@@ -990,7 +1077,32 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
 
           {inspectorTab === 'build' && (
             <div className="space-y-3 text-xs">
+              {manifestValidation && (
+                <div className="p-2 rounded bg-[#0d1117] border border-[#242c3d] flex items-center justify-between text-[11px] font-mono tabular-nums">
+                  <span className="text-[#8b949e]">Validatore Manifest v2</span>
+                  <span className={manifestValidation.valid ? 'text-[#7ee787]' : 'text-[#f85149]'}>
+                    ZP {manifestValidation.zpUsedBytes}/{manifestValidation.zpBudgetBytes}B ·{' '}
+                    {manifestValidation.estimatedSprites}/8 SPR
+                  </span>
+                </div>
+              )}
               <div className="space-y-1.5 max-h-40 overflow-y-auto">
+                {manifestValidation?.issues.map((issue, idx) => (
+                  <div
+                    key={`val-${idx}`}
+                    className="p-2 rounded bg-[#0d1117] border border-[#242c3d] flex items-start gap-2"
+                  >
+                    {issue.severity === 'error' ? (
+                      <AlertCircle className="w-4 h-4 text-[#f85149] shrink-0 mt-0.5" />
+                    ) : (
+                      <AlertTriangle className="w-4 h-4 text-[#d29922] shrink-0 mt-0.5" />
+                    )}
+                    <div className="min-w-0">
+                      <div className="font-mono text-[11px] text-[#79c0ff]">{issue.code}</div>
+                      <div className="text-[#c9d1d9] mt-0.5">{issue.message}</div>
+                    </div>
+                  </div>
+                ))}
                 {!assembly.ok &&
                   assembly.errors.slice(0, 4).map((err, idx) => (
                     <div

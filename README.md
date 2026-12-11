@@ -35,24 +35,31 @@ Ogni modulo fa **una sola cosa** e non sa nulla del gioco che lo usa.
 
 | Modulo | API | Note |
 |---|---|---|
-| `engine/c64hw.inc` | — | Costanti hardware pure (VIC-II, SID, CIA 1, RAM `$C000` mux) |
-| `engine/vic_driver.asm` | `vic_init`, `vic_set_border`, `vic_set_bg`, `vic_clear_screen`, `vic_wait_raster`, `vic_enable_raster_irq`, `vic_set_scroll_x/y`, `vic_set_cols_38`, `vic_set_charset_3000`, `vic_set_char_bitmap`, `vic_set_bg_multicolor` | Driver video, scrolling, UDG `$3000` e raster IRQ |
+| `engine/c64hw.inc` | — | Costanti hardware pure (VIC-II, SID, CIA 1, RAM `$C000` mux/pool) |
+| `engine/engine_api.inc` | `engine_api_*` | Tabella vettori ABI opzionale (`ENGINE_USE_API_TABLE = 1`) |
+| `engine/c64assert.inc` | `assert_*`, `debug_panic` | Asserzioni runtime opzionali (`ENGINE_USE_ASSERT = 1`, `DEBUG_MODE = 1`) |
+| `engine/vic_driver.asm` | `vic_init`, `vic_set_border`, `vic_set_bg`, `vic_clear_screen`, `vic_wait_raster`, `vic_enable_raster_irq`, `vic_set_scroll_x/y`, `vic_set_cols_38`, `vic_set_charset_3000`, `vic_set_char_bitmap`, `vic_set_bg_multicolor`, `vic_detect_tv_system` | Driver video, scrolling, UDG `$3000`, PAL/NTSC e raster IRQ |
 | `engine/sid_driver.asm` | `sid_init`, `sid_play_note`, `sid_play_sfx`, `sid_set_wave`, `sid_set_adsr`, `sid_stop_voice`, `sid_mute`, `sid_tick` | Driver audio (3 voci + 8 SFX) |
-| `engine/sprite_mgr.asm` | `sprite_init`, `sprite_alloc`, `sprite_free`, `sprite_move`, `sprite_set_msb`, `sprite_enable`, `sprite_disable`, `sprite_set_color`, `sprite_set_frame`, `sprite_set_mcolor`, `sprite_set_mcol_palette` | Gestione sprite hardware hires & multicolor |
+| `engine/sprite_mgr.asm` | `sprite_init`, `sprite_alloc`, `sprite_free`, `sprite_move`, `sprite_set_msb`, `sprite_enable`, `sprite_disable`, `sprite_set_color`, `sprite_set_frame`, `sprite_set_mcolor`, `sprite_set_mcol_palette`, `sprite_hide_all` | Gestione sprite hardware hires & multicolor |
 | `engine/sprite_mux.asm` | `mux_init`, `mux_begin_frame`, `mux_add_sprite`, `mux_publish`, `mux_irq_handler` | Multiplexer raster (24 sprite virtuali, opzionale `!ifdef`) |
 | `engine/raster_lanes.asm` | `raster_lanes_setup`, `raster_lanes_init`, `raster_lanes_set_scroll`, `raster_lanes_reset_scroll`, `raster_lanes_wait_frame` | Sequenziatore IRQ split `$D016` per 16 corsie (opzionale `!ifdef`) |
 | `engine/tilemap.asm` | `tilemap_draw_screen`, `tilemap_unpack_rle`, `tilemap_set_lookup`, `tilemap_render_grid`, `tilemap_fill_row`, `tilemap_copy_row`, `tilemap_plot` | Mappa schermate 40×25 e decompressore RLE (opzionale `!ifdef`) |
+| `engine/tile_collision_ext.asm` | `tcoll_set_map`, `tcoll_probe`, `check_tile_below`, `check_tile_ladder`, `check_aabb_pool` | Mappa attributi 40×25 e sonde platformer (opzionale `!ifdef`) |
+| `engine/object_pool.asm` | `pool_init`, `pool_spawn`, `pool_despawn`, `pool_update`, `pool_render_mux`, `pool_set_updater` | Pool dinamico 16 entità SoA `$C140–$C1DF` (opzionale `!ifdef`) |
+| `engine/platformer_physics.asm` | `pphys_apply_gravity`, `pphys_step_slope`, `pphys_try_ladder` | Gravità, pendenze a gradini e scale (opzionale `!ifdef`) |
+| `engine/platformer_player.asm` | `pply_init`, `pply_update`, `pply_render` | Macchina a stati IDLE/WALK/CLIMB/JUMP (opzionale `!ifdef`) |
 | `engine/collision.asm` | `coll_poll_hw`, `coll_sprite_hit`, `coll_bg_hit`, `coll_check_aabb`, `coll_check_toroidal` | Hitbox AABB, toroidali e latch `$D01E`/`$D01F` (opzionale `!ifdef`) |
 | `engine/music_player.asm` | `mus_init`, `mus_start`, `mus_stop`, `mus_tick` | Sequenziatore 50 Hz su Voce 2 SID (opzionale `!ifdef`) |
 | `engine/input.asm` | `input_init`, `input_read_joy`, `input_read_joy_any`, `input_read_kbd`, `input_is_pressed`, `input_key_pressed`, `input_key_matrix`, `input_debounce` | Joystick e matrice multi-tasto |
 | `engine/text.asm` | `text_init`, `text_gotoxy`, `text_print`, `text_print_at`, `text_putc`, `text_print_bcd`, `text_print_bcd6`, `text_print_dec`, `text_clear_area`, `text_set_color` | Rendering PETSCII (BCD 4/6 cifre) |
 | `engine/math.asm` | `math_mul8`, `math_div8`, `math_rand`, `math_abs`, `math_abs16`, `math_clamp`, `math_dir32_x`, `math_dir32_y` | Utility 8/16 bit e trigonometria 32 angoli |
 
-I giochi inclusi in `games/`: `space-invaders`, `asteroids` (con multiplexer 24 sprite), `frog` (9 corsie raster + charset `$3000`) e `hello`.
+I giochi inclusi in `games/`: `space-invaders`, `asteroids` (multiplexer 24 sprite), `frog` (11 bande raster + charset `$3000`), `f1` (24 circuiti pseudo-3D), `donkey-kong` (platformer 25m con object pool), `caverne` (esplorazione caverne 4-way) e `hello`.
 
 Documentazione: [`docs/api_reference.md`](docs/api_reference.md) ·
 [`docs/memory_map.md`](docs/memory_map.md) ·
 [`docs/getting_started.md`](docs/getting_started.md) ·
+[`ROADMAP.md`](ROADMAP.md) ·
 [`games/asteroids/README.md`](games/asteroids/README.md) ·
 [`games/frog/README.md`](games/frog/README.md)
 
@@ -230,7 +237,7 @@ collisioni, punteggio):
 
 ```bash
 make test           # oppure scripts\build-game.bat -test
-make test-all       # compila e verifica space-invaders, asteroids, frog e hello
+make test-all       # compila e verifica tutti i 7 giochi inclusi
 ```
 
 ---
@@ -377,6 +384,7 @@ npm install
 npm run dev        # dev server su http://localhost:3000
 npm run build      # build di produzione in dist/
 npm run typecheck  # controllo dei tipi
+npm test           # suite unitaria Vitest (codegen, validatore, assembler)
 ```
 
 ---
@@ -386,53 +394,46 @@ npm run typecheck  # controllo dei tipi
 ```
 C64GameEngine/
 ├── engine/                   # LIBRERIA RIUTILIZZABILE (Assembly 6502)
-│   ├── engine.asm            # punto di ingresso: include i moduli
-│   ├── c64hw.inc             # costanti hardware C64 + zero page
-│   ├── vic_driver.asm        # driver video VIC-II e scrolling hardware
-│   ├── sid_driver.asm        # driver audio SID
-│   ├── sprite_mgr.asm        # gestione sprite generica (hires & multicolor)
-│   ├── sprite_mux.asm        # multiplexer raster 24 sprite (!ifdef)
-│   ├── raster_lanes.asm      # sequenziatore split scroll per corsia (!ifdef)
-│   ├── tilemap.asm           # mappe 40x25, righe e decompressore RLE (!ifdef)
-│   ├── collision.asm         # collisioni AABB, toroidali e $D01E (!ifdef)
-│   ├── music_player.asm      # sequenziatore Voce 2 SID 50 Hz (!ifdef)
-│   ├── input.asm             # joystick e tastiera multi-tasto
-│   ├── text.asm              # renderer PETSCII (BCD 4/6 cifre)
-│   └── math.asm              # utility matematiche e dir32
+│   ├── engine.asm              # punto di ingresso: include i moduli
+│   ├── c64hw.inc               # costanti hardware C64 + zero page
+│   ├── engine_api.inc          # tabella vettori ABI opzionale (!ifdef)
+│   ├── c64assert.inc           # asserzioni debug opzionali (!ifdef)
+│   ├── vic_driver.asm          # driver video VIC-II e scrolling hardware
+│   ├── sid_driver.asm          # driver audio SID
+│   ├── sprite_mgr.asm          # gestione sprite generica (hires & multicolor)
+│   ├── sprite_mux.asm          # multiplexer raster 24 sprite (!ifdef)
+│   ├── raster_lanes.asm        # sequenziatore split scroll per corsia (!ifdef)
+│   ├── tilemap.asm             # mappe 40x25, righe e decompressore RLE (!ifdef)
+│   ├── tile_collision_ext.asm  # sonde tile/scale e mappa attributi (!ifdef)
+│   ├── object_pool.asm         # pool SoA 16 entita dinamiche (!ifdef)
+│   ├── platformer_physics.asm  # gravita e pendenze a gradini (!ifdef)
+│   ├── platformer_player.asm   # FSM giocatore platformer (!ifdef)
+│   ├── collision.asm           # collisioni AABB, toroidali e $D01E (!ifdef)
+│   ├── music_player.asm        # sequenziatore Voce 2 SID 50 Hz (!ifdef)
+│   ├── input.asm               # joystick e tastiera multi-tasto
+│   ├── text.asm                # renderer PETSCII (BCD 4/6 cifre)
+│   └── math.asm                # utility matematiche e dir32
 │
 ├── games/
-│   ├── space-invaders/       # GIOCO DI ESEMPIO (completo)
-│   │   ├── si_main.asm       # entry point, game loop, collisioni
-│   │   ├── si_config.inc     # costanti e zero page del gioco
-│   │   ├── si_player.asm     # logica cannone e proiettile
-│   │   ├── si_invaders.asm   # logica sciame e bombe
-│   │   ├── si_hud.asm        # HUD, punteggio, vite
-│   │   └── si_sprites.asm    # dati grafici degli sprite
-│   ├── asteroids/            # ARCADE 360° CON MULTIPLEXER 24 SPRITE
-│   │   ├── ast_main.asm      # entry point, IRQ mux, wave & collisioni
-│   │   ├── ast_config.inc    # costanti fisiche 10.6 e zero page
-│   │   ├── ast_player.asm    # nave 32 angoli, sparo, iperspazio
-│   │   ├── ast_world.asm     # 12 asteroidi, UFO e particelle
-│   │   ├── ast_hud.asm       # HUD, battito SID dinamico, titolo
-│   │   └── ast_sprites.asm   # 44 blocchi sprite hires ($2000-$2AFF)
-│   ├── frog/                 # FROGGER CON 11 BANDE RASTER & CHARSET $3000
-│   │   ├── frog_main.asm     # entry point, stato partita, salti & collisioni
-│   │   ├── frog_config.inc   # costanti corsie, zero page & anelli $C200-$C828
-│   │   ├── frog_sprites.asm  # 12 blocchi sprite rana ($2000-$22FF)
-│   │   ├── frog_charset.asm  # charset UDG multicolore ($3000-$345F)
-│   │   ├── frog_screens.asm  # schermata TITOLO 40x25 e mappa 9 corsie
-│   │   └── frog_hud.asm      # HUD 6 cifre BCD, timer 12 tacche, 5 tane
-│   └── hello/                # GIOCO MINIMALE (modello di partenza)
-│       ├── hello_main.asm    # 30 righe: video + testo dell'engine
-│       └── hello_config.inc  # costanti del gioco
+│   ├── space-invaders/         # shooter verticale completo
+│   ├── asteroids/              # arcade 360° con multiplexer 24 sprite
+│   ├── frog/                   # frogger con 11 bande raster & charset $3000
+│   ├── f1/                     # racing pseudo-3D con 24 circuiti
+│   ├── donkey-kong/            # platformer 25m con object pool e mux
+│   ├── caverne/                # esplorazione caverne a 4 direzioni
+│   └── hello/                  # modello minimale (30 righe)
+│
+├── schemas/
+│   └── c64-manifest.schema.json # contratto JSON Schema v2 dei manifest Lego
 │
 ├── tools/
-│   └── c64test.py            # emulatore 6502 + test automatici
+│   ├── c64test.py              # emulatore 6502 + test automatici
+│   └── wizard.py               # generatore CLI allineato al manifest Lego
 │
 ├── docs/
-│   ├── api_reference.md      # API della libreria
-│   ├── memory_map.md         # mappa della memoria
-│   └── getting_started.md    # come creare un nuovo gioco
+│   ├── api_reference.md        # API della libreria
+│   ├── memory_map.md           # mappa della memoria
+│   └── getting_started.md      # come creare un nuovo gioco
 │
 ├── docker-compose.yml        # stack produzione (app) + sviluppo (dev) + assembler (build)
 ├── Dockerfile                # build multi-stage: node build -> nginx

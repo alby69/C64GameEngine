@@ -1,0 +1,93 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://c64gameengine.local/schemas/c64-asset-catalog.schema.json",
+  "title": "C64GameEngine Asset Catalog Schema",
+  "type": "object",
+  "required": ["schemaVersion", "updatedOn", "assets"],
+  "additionalProperties": false,
+  "properties": {
+    "schemaVersion": {
+      "type": "integer",
+      "const": 1
+    },
+    "updatedOn": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+    },
+    "assets": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/catalogEntry" }
+    }
+  },
+  "$defs": {
+    "licenseClass": {
+      "type": "string",
+      "enum": ["free-reuse", "attribution", "restricted-terms", "own", "unknown"]
+    },
+    "licenseId": {
+      "type": "string",
+      "enum": ["CC0", "CC-BY-3.0", "CC-BY-4.0", "CC-BY-SA-4.0", "public-domain", "own", "restricted-terms", "unknown"]
+    },
+    "catalogEntry": {
+      "type": "object",
+      "required": [
+        "id",
+        "title",
+        "author",
+        "sourceUrl",
+        "license",
+        "kind",
+        "mode",
+        "size",
+        "tags",
+        "hash",
+        "reviewedOn",
+        "reviewedBy"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9_-]*$" },
+        "title": { "type": "string", "minLength": 1 },
+        "author": { "type": "string", "minLength": 1 },
+        "sourceUrl": { "type": "string", "minLength": 1 },
+        "license": {
+          "type": "object",
+          "required": ["id", "class", "attributionRequired"],
+          "additionalProperties": false,
+          "properties": {
+            "id": { "$ref": "#/$defs/licenseId" },
+            "class": { "$ref": "#/$defs/licenseClass" },
+            "attributionRequired": { "type": "boolean" },
+            "attributionText": { "type": "string" }
+          }
+        },
+        "kind": {
+          "type": "string",
+          "enum": ["sprite", "charset", "tilemap", "screen", "bitmap"]
+        },
+        "mode": {
+          "type": "string",
+          "enum": ["hires", "multicolor"]
+        },
+        "size": {
+          "type": "object",
+          "required": ["w", "h"],
+          "additionalProperties": false,
+          "properties": {
+            "w": { "type": "integer", "minimum": 1 },
+            "h": { "type": "integer", "minimum": 1 },
+            "frames": { "type": "integer", "minimum": 1 }
+          }
+        },
+        "tags": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "preview": { "type": "string" },
+        "hash": { "type": "string", "pattern": "^sha256:[a-f0-9]{16,64}$" },
+        "reviewedOn": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "reviewedBy": { "type": "string", "minLength": 1 }
+      }
+    }
+  }
+}

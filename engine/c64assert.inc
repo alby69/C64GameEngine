@@ -1,45 +1,57 @@
 ; =============================================================================
 ; C64 GAME ENGINE - c64assert.inc
 ; =============================================================================
-; Sistema di Assert in Runtime (Debug Mode) e Validazione Zero Page in Compilazione.
-; Proposto nella Sezione 3 del Documento Tecnico di Evoluzione del C64GameEngine.
+; Primitive di assert runtime compatibili con ACME 0.96+ e assembler browser.
+; Definire DEBUG_MODE = 1 prima di "!src \"engine.asm\"" (con ENGINE_USE_ASSERT = 1)
+; per attivare il controllo con blocco visivo sul bordo VIC-II.
 ; =============================================================================
 
-#ifndef C64_ASSERT_INC
-#define C64_ASSERT_INC
-
 ; -----------------------------------------------------------------------------
-; Validazione Zero Page a tempo di compilazione (ACME)
-; L'engine riserva $02-$1F. I giochi devono usare $20-$7F.
+; assert_a_nonzero - Fallisce in debug_panic se il registro A vale 0
 ; -----------------------------------------------------------------------------
-!macro check_zero_page_safety {
-    !ifdef ZP_GAME_START {
-        !if (ZP_GAME_START < $20) {
-            !error "ERRORE CRITICO: Il gioco sta sovrapponendo la Zero Page riservata all'engine ($02-$1F)!"
-        }
-    }
+assert_a_nonzero:
+!ifdef DEBUG_MODE {
+    cmp #$00
+    bne .assert_nz_ok
+    jmp debug_panic
+.assert_nz_ok:
 }
+    rts
 
 ; -----------------------------------------------------------------------------
-; Sistema di Assert in Runtime (Debug Mode)
-; Se DEBUG_MODE = 1 è definito, verifica la condizione in ZP_TMP e blocca
-; l'esecuzione stampando un codice di errore in caso di fallimento.
+; assert_a_eq_arg - Fallisce in debug_panic se A != ZP_ARG
 ; -----------------------------------------------------------------------------
-!macro assert_cond {
-    !ifdef DEBUG_MODE {
-        bne .assert_ok
-        lda #$FF
-        sta VIC_BORDER_COL      ; Bordo rosso lampeggiante in caso di assertion fail
-        jmp .assert_fail
-    .assert_ok:
-    }
+assert_a_eq_arg:
+!ifdef DEBUG_MODE {
+    cmp ZP_ARG
+    beq .assert_eq_ok
+    jmp debug_panic
+.assert_eq_ok:
 }
+    rts
 
-; Routine di debug panic (loop infinito con bordo rosso)
+; -----------------------------------------------------------------------------
+; assert_zp_game_range - Verifica che A (indirizzo ZP gioco) sia in $20..$7F
+; -----------------------------------------------------------------------------
+assert_zp_game_range:
+!ifdef DEBUG_MODE {
+    cmp #$20
+    bcc .assert_zp_fail
+    cmp #$80
+    bcs .assert_zp_fail
+    rts
+.assert_zp_fail:
+    jmp debug_panic
+}
+    rts
+
+; -----------------------------------------------------------------------------
+; debug_panic - Segnala errore critico su VIC_BORDER_COL e blocca l'esecuzione
+; -----------------------------------------------------------------------------
 debug_panic:
     sei
-.panic_loop:
+    lda #$02
+    sta VIC_BORDER_COL
+.assert_panic_loop:
     inc VIC_BORDER_COL
-    jmp .panic_loop
-
-#endif
+    jmp .assert_panic_loop

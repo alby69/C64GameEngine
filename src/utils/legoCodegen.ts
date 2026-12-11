@@ -5,6 +5,7 @@ import {
   LegoProjectManifest,
   LegoRule,
   LegoRuleTrigger,
+  migrateManifestV1ToV2,
 } from '../data/legoRegistry';
 import { createInitialCharset, PONG_GLYPH_BYTES } from './charsetData';
 import {
@@ -215,6 +216,24 @@ export function inferLegoManifestFromProject(project: GameProject): LegoProjectM
   };
 }
 
+export function extractCustomHooks(asm: string): Record<string, string> {
+  const hooks: Record<string, string> = {};
+  const re = /^[ \t]*;\s*@custom-begin\s+([a-zA-Z0-9_-]+)[ \t]*\r?\n([\s\S]*?)^[ \t]*;\s*@custom-end\s+\1\b/gm;
+  let match: RegExpExecArray | null;
+  while ((match = re.exec(asm)) !== null) {
+    hooks[match[1]] = match[2].replace(/\r?\n$/, '');
+  }
+  return hooks;
+}
+
+export function renderCustomHook(id: string, preservedHooks: Record<string, string>): string {
+  const body = preservedHooks[id];
+  if (body && body.length > 0) {
+    return `; @custom-begin ${id}\n${body}\n; @custom-end ${id}`;
+  }
+  return `; @custom-begin ${id}\n; @custom-end ${id}`;
+}
+
 export function wizardConfigToManifest(cfg: WizardProjectConfig): LegoProjectManifest {
   const components: LegoComponentInstance[] = [];
   const rules: LegoRule[] = [];
@@ -257,8 +276,8 @@ export function wizardConfigToManifest(cfg: WizardProjectConfig): LegoProjectMan
     });
   }
 
-  return {
-    schemaVersion: 1,
+  return migrateManifestV1ToV2({
+    schemaVersion: 2,
     projectName: cfg.title,
     slug: cfg.slug,
     prefix: cfg.prefix,
@@ -273,7 +292,7 @@ export function wizardConfigToManifest(cfg: WizardProjectConfig): LegoProjectMan
     },
     components,
     rules,
-  };
+  });
 }
 
 function sfxEnumConst(kind?: string): string {
@@ -379,6 +398,9 @@ function generatePongProjectFromManifest(
     .toLowerCase()
     .slice(0, 34)
     .replace(/"/g, "'");
+
+  const existingMainFile = existingProject?.files.find((f) => f.name.endsWith('_main.asm'));
+  const preservedHooks = existingMainFile ? extractCustomHooks(existingMainFile.content) : {};
 
   const existingSprFile = existingProject?.files.find((f) => f.name.includes('sprites'));
   const parsedSprites = existingSprFile ? parseSpritesFromAsm(existingSprFile.content) : [];
@@ -519,6 +541,7 @@ ${p}_init:
     lda #${P}_STATE_TITLE
     sta ${P}_STATE
     jsr ${p}_draw_title
+${renderCustomHook('init', preservedHooks)}
     rts
 
 ; -----------------------------------------------------------------------------
@@ -1292,8 +1315,11 @@ ${p}_update:
     jsr sprite_set_msb
 
 .${p}_end_frame:
+${renderCustomHook('update_frame', preservedHooks)}
     jsr sid_tick
     rts
+
+${renderCustomHook('subroutines', preservedHooks)}
 
 ; Calcola angolo verticale VY (-2..+2) in base all'impatto su racchetta (A = paddleY)
 ${p}_calc_spin:
@@ -1418,15 +1444,19 @@ ${p}_str_win_cpu:
  * compatibili al 100% con engine.asm, allocando Zero Page ($20-$7F) e preservando gli sprite custom.
  */
 export function generateProjectFromManifest(
-  manifest: LegoProjectManifest,
+  rawManifest: LegoProjectManifest,
   existingProject?: GameProject,
   customPlayerPixels?: number[][]
 ): GameProject {
+  const manifest = migrateManifestV1ToV2(rawManifest);
   const hasCpuPaddle = manifest.components.some((c) => c.type === 'CpuPaddle');
   const hasBall = manifest.components.some((c) => c.type === 'BallEntity');
   if (manifest.templateId === 'pong-arena' || (hasCpuPaddle && hasBall)) {
     return generatePongProjectFromManifest(manifest, existingProject, customPlayerPixels);
   }
+
+  const existingMainFile = existingProject?.files.find((f) => f.name.endsWith('_main.asm'));
+  const preservedHooks = existingMainFile ? extractCustomHooks(existingMainFile.content) : {};
 
   const slug =
     manifest.slug
@@ -1507,6 +1537,20 @@ export function generateProjectFromManifest(
     allocZp(`${P}_E${idx}_DIR`, `Nemico ${idx} direzione/fase`);
     allocZp(`${P}_E${idx}_SLOT`, `Nemico ${idx} slot VIC`);
   });
+
+  const pickupRules = getRulesForTrigger(manifest.rules, 'on_pickup');
+  const gameOverRules = getRulesForTrigger(manifest.rules, 'on_game_over');
+  const usesBonusSystem =
+    pickupRules.length > 0 ||
+    manifest.rules.some((r) => r.enabled && r.actions.some((a) => a.type === 'spawn_bonus'));
+
+  if (usesBonusSystem) {
+    allocZp(`${P}_BONUS_ACT`, '1=bonus raccoglibile attivo');
+    allocZp(`${P}_BONUS_X_LO`, 'Bonus X basso');
+    allocZp(`${P}_BONUS_X_HI`, 'Bonus X MSB');
+    allocZp(`${P}_BONUS_Y`, 'Bonus Y');
+    allocZp(`${P}_BONUS_SLOT`, 'Slot hardware VIC sprite bonus');
+  }
 
   // Calcola slot grafici ($80 + k) senza duplicare blocchi esistenti
   const existingSprFile = existingProject?.files.find((f) => f.name.includes('sprites'));
@@ -1603,6 +1647,8 @@ ${zpLines.join('\n')}
     let subLife = false;
     let respawnPly = false;
     let destroyEnm = false;
+    let spawnBonus = false;
+    let nextStateVal: number | null = null;
 
     for (const r of rules) {
       for (const act of r.actions) {
@@ -1620,6 +1666,10 @@ ${zpLines.join('\n')}
           respawnPly = true;
         } else if (act.type === 'destroy_enemy' && allowEnemyDestroy) {
           destroyEnm = true;
+        } else if (act.type === 'spawn_bonus' && usesBonusSystem) {
+          spawnBonus = true;
+        } else if (act.type === 'set_state') {
+          nextStateVal = Math.max(0, Math.min(255, act.value ?? 0));
         }
       }
     }
@@ -1640,7 +1690,10 @@ ${zpLines.join('\n')}
 
     if (destroyEnm) {
       out.push(`    ; Respawn immediato del nemico sul lato opposto`);
-      out.push(`    ; (gestito nel blocco specifico della collisione)`);
+    }
+
+    if (spawnBonus) {
+      out.push(`    jsr ${p}_spawn_bonus`);
     }
 
     if (subLife) {
@@ -1657,6 +1710,11 @@ ${zpLines.join('\n')}
       out.push(`    sta ${P}_PLY_X_HI`);
       out.push(`    lda #${P}_PLY_START_Y`);
       out.push(`    sta ${P}_PLY_Y`);
+    }
+
+    if (nextStateVal !== null) {
+      out.push(`    lda #$${nextStateVal.toString(16).toUpperCase().padStart(2, '0')}`);
+      out.push(`    sta ${P}_STATE`);
     }
 
     return out.join('\n');
@@ -1942,6 +2000,7 @@ ${p}_init:
     lda #$00
     sta ${P}_WAIT_FIRE
     jsr ${p}_draw_title
+${renderCustomHook('init', preservedHooks)}
     rts
 
 ; -----------------------------------------------------------------------------
@@ -2052,6 +2111,19 @@ ${enemyComps
     jsr sprite_enable`;
   })
   .join('\n')}
+${
+  usesBonusSystem
+    ? `    lda #$00
+    sta ${P}_BONUS_ACT
+    jsr sprite_alloc
+    sta ${P}_BONUS_SLOT
+    ldx #${plyBlockHex}
+    jsr sprite_set_frame
+    lda ${P}_BONUS_SLOT
+    ldx #COLOR_YELLOW
+    jsr sprite_set_color`
+    : ''
+}
     jsr ${p}_draw_hud
     lda #${P}_STATE_PLAYING
     sta ${P}_STATE
@@ -2312,9 +2384,41 @@ ${emitRuleActions(tickRules, 'tick', false)}
 .${p}_after_tick:`
     : ''
 }
+${
+  usesBonusSystem && playerComp
+    ? `    ; --- Regola on_pickup (raccolta bonus attivo) ---
+    lda ${P}_BONUS_ACT
+    beq .${p}_after_pickup
+    lda ${P}_BONUS_X_HI
+    lsr
+    lda ${P}_BONUS_X_LO
+    ror
+    sta ZP_TMP_X
+    lda ${P}_BONUS_Y
+    sta ZP_TMP_Y
+    lda ${P}_PLY_X_HI
+    lsr
+    lda ${P}_PLY_X_LO
+    ror
+    sta ZP_ARG
+    lda ${P}_PLY_Y
+    sta ZP_ARG2
+    lda #12
+    ldx #16
+    jsr coll_check_aabb
+    beq .${p}_after_pickup
+    lda #$00
+    sta ${P}_BONUS_ACT
+    lda ${P}_BONUS_SLOT
+    jsr sprite_disable
+${emitRuleActions(pickupRules, 'pickup', false)}
+.${p}_after_pickup:`
+    : ''
+}
     ; Controlla Game Over (vite == 0)
     lda ${P}_LIVES
     bne .${p}_continue_play
+${gameOverRules.length > 0 ? emitRuleActions(gameOverRules, 'gameover', false) : ''}
     jsr sprite_hide_all
     lda #${P}_STATE_TITLE
     sta ${P}_STATE
@@ -2324,9 +2428,39 @@ ${emitRuleActions(tickRules, 'tick', false)}
     rts
 
 .${p}_continue_play:
+${renderCustomHook('update_frame', preservedHooks)}
     jsr ${p}_draw_hud
     jsr sid_tick
     rts
+
+${
+  usesBonusSystem
+    ? `${p}_spawn_bonus:
+    lda ${P}_BONUS_ACT
+    bne .${p}_sb_done
+    lda #$01
+    sta ${P}_BONUS_ACT
+    lda #140
+    sta ${P}_BONUS_X_LO
+    lda #$00
+    sta ${P}_BONUS_X_HI
+    lda #120
+    sta ${P}_BONUS_Y
+    lda ${P}_BONUS_SLOT
+    ldx ${P}_BONUS_X_LO
+    ldy ${P}_BONUS_Y
+    jsr sprite_move
+    lda ${P}_BONUS_SLOT
+    ldx ${P}_BONUS_X_HI
+    jsr sprite_set_msb
+    lda ${P}_BONUS_SLOT
+    jsr sprite_enable
+.${p}_sb_done:
+    rts
+`
+    : ''
+}
+${renderCustomHook('subroutines', preservedHooks)}
 
 ; Stringhe PETSCII minuscole (ACME converte in codici schermo C64)
 ${p}_str_title:

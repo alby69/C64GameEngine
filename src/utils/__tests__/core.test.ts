@@ -1,0 +1,536 @@
+import { describe, expect, it } from 'vitest';
+import { BUILTIN_PROJECTS, ENGINE_FILES, GameProject } from '../../data/c64Catalog';
+import {
+  BUILTIN_RESERVED_PREFIXES,
+  deriveUniquePrefix,
+  GENRE_PROFILES,
+  LEGO_TEMPLATES,
+  LegoProjectManifest,
+  migrateManifestV1ToV2,
+  promptToLegoManifest,
+} from '../../data/legoRegistry';
+import { assembleProject } from '../acmeAssembler';
+import { C64Emulator } from '../c64Emulator';
+import { buildD64DiskImage } from '../d64Builder';
+import {
+  extractCustomHooks,
+  generateProjectFromManifest,
+} from '../legoCodegen';
+import { validateManifest } from '../manifestValidator';
+import {
+  exportProjectArchiveJson,
+  parseImportedProjectArchive,
+} from '../projectStorage';
+import {
+  ALLOWED_LICENSE_CLASSES,
+  ALLOWED_LICENSE_IDS,
+  AssetCatalogFile,
+  RgbaBuffer,
+  checkExportLicenses,
+  convertRgbaSetToC64Sprites,
+  convertRgbaToC64Sprite,
+  convertRgbaToC64Tileset,
+  exportC64SpriteToAcmeAsm,
+  generateCreditsText,
+  parseSpritemateJson,
+} from '../c64AssetIR';
+import catalogJson from '../../../assets/catalog.json';
+
+describe('C64GameEngine Browser Assembler & 6502 Emulator Sanity (R0.5)', () => {
+  it('assembles and boots all 7 built-in games without errors or illegal opcodes', () => {
+    expect(BUILTIN_PROJECTS.length).toBe(7);
+
+    for (const proj of BUILTIN_PROJECTS) {
+      const asm = assembleProject(proj, ENGINE_FILES);
+      expect(asm.errors, `Assembly errors in ${proj.slug}: ${JSON.stringify(asm.errors)}`).toEqual([]);
+      expect(asm.ok).toBe(true);
+      expect(asm.sizeBytes).toBeGreaterThan(100);
+      expect(asm.prgBytes.length).toBeGreaterThan(102);
+
+      const emu = new C64Emulator();
+      emu.loadPrg(asm.prgBytes);
+      for (let f = 0; f < 4; f++) {
+        emu.runFrame();
+      }
+      const snap = emu.getSnapshot();
+      expect(snap.illegalOpcode, `Illegal opcode in ${proj.slug}`).toBeNull();
+      expect(snap.cycles).toBeGreaterThan(5000);
+    }
+  });
+});
+
+describe('Engine ABI & Assert Headers (R0.1)', () => {
+  it('compiles and executes engine_api.inc and c64assert.inc cleanly with DEBUG_MODE=1', () => {
+    const testProj: GameProject = {
+      id: 'abi-test',
+      slug: 'abi-test',
+      prefix: 'ab',
+      title: 'ABI Assert Test',
+      description: 'Verifica engine_api.inc e c64assert.inc',
+      borderColor: 0,
+      bgColor: 6,
+      textColor: 1,
+      usesSprites: false,
+      usesSid: false,
+      usesInput: false,
+      titleLine1: 'ABI TEST',
+      titleLine2: 'ASSERT OK',
+      files: [
+        {
+          id: 'abi-main',
+          path: 'games/abi-test/ab_main.asm',
+          name: 'ab_main.asm',
+          folder: 'game',
+          content: `
+ENGINE_USE_API_TABLE = 1
+ENGINE_USE_ASSERT    = 1
+DEBUG_MODE           = 1
+
+* = $0801
+    !byte $0B, $08, $0A, $00, $9E, $32, $30, $36, $34, $00, $00, $00
+
+* = $0810
+    jmp ab_entry
+
+* = $0813
+!src "engine.asm"
+
+* = $2400
+ab_entry:
+    jsr engine_api_vic_init
+    lda #$05
+    jsr assert_a_nonzero
+    lda #$02
+    sta ZP_ARG
+    lda #$02
+    jsr assert_a_eq_arg
+    lda #$25
+    jsr assert_zp_game_range
+    lda #$AA
+    sta $03FD
+ab_done:
+    jmp ab_done
+`,
+        },
+      ],
+    };
+
+    const asm = assembleProject(testProj, ENGINE_FILES);
+    expect(asm.errors).toEqual([]);
+    expect(asm.ok).toBe(true);
+    expect(asm.symbols['engine_api_vic_init']).toBeDefined();
+    expect(asm.symbols['assert_a_nonzero']).toBeDefined();
+    expect(asm.symbols['debug_panic']).toBeDefined();
+
+    const emu = new C64Emulator();
+    emu.loadPrg(asm.prgBytes);
+    emu.runFrame();
+    const snap = emu.getSnapshot();
+    expect(snap.illegalOpcode).toBeNull();
+    expect(emu.mem[0x03fd]).toBe(0xaa);
+  });
+
+  it('halts in debug_panic loop when assert_a_nonzero is called with A=0', () => {
+    const panicProj: GameProject = {
+      id: 'panic-test',
+      slug: 'panic-test',
+      prefix: 'pn',
+      title: 'Panic Assert Test',
+      description: 'Verifica trigger debug_panic su A=0',
+      borderColor: 0,
+      bgColor: 0,
+      textColor: 1,
+      usesSprites: false,
+      usesSid: false,
+      usesInput: false,
+      titleLine1: 'PANIC',
+      titleLine2: 'TEST',
+      files: [
+        {
+          id: 'pn-main',
+          path: 'games/panic-test/pn_main.asm',
+          name: 'pn_main.asm',
+          folder: 'game',
+          content: `
+ENGINE_USE_ASSERT = 1
+DEBUG_MODE        = 1
+
+* = $0801
+    !byte $0B, $08, $0A, $00, $9E, $32, $30, $36, $34, $00, $00, $00
+
+* = $0810
+    jmp pn_entry
+
+* = $0813
+!src "engine.asm"
+
+* = $2400
+pn_entry:
+    lda #$00
+    jsr assert_a_nonzero
+    lda #$55
+    sta $03FD
+pn_loop:
+    jmp pn_loop
+`,
+        },
+      ],
+    };
+
+    const asm = assembleProject(panicProj, ENGINE_FILES);
+    expect(asm.ok).toBe(true);
+    const emu = new C64Emulator();
+    emu.loadPrg(asm.prgBytes);
+    emu.runFrame();
+    expect(emu.mem[0x03fd]).toBe(0x00);
+    expect(emu.getSnapshot().pc).toBeGreaterThanOrEqual(asm.symbols['debug_panic']);
+  });
+});
+
+describe('Manifest v2, GenreProfiles, Validators & Prefixing (R0.6, R1.2–R1.5)', () => {
+  it('derives unique prefixes without colliding with reserved repository prefixes', () => {
+    const p1 = deriveUniquePrefix('space-invaders', BUILTIN_RESERVED_PREFIXES);
+    expect(BUILTIN_RESERVED_PREFIXES.includes(p1)).toBe(false);
+
+    const p2 = deriveUniquePrefix('donkey-kong', BUILTIN_RESERVED_PREFIXES);
+    expect(BUILTIN_RESERVED_PREFIXES.includes(p2)).toBe(false);
+
+    const p3 = deriveUniquePrefix('pong-pro', ['pp', 'pon']);
+    expect(['pp', 'pon'].includes(p3)).toBe(false);
+    expect(p3.length).toBeGreaterThanOrEqual(2);
+    expect(p3.length).toBeLessThanOrEqual(5);
+  });
+
+  it('defines all 5 game families in GENRE_PROFILES and migrates v1 manifests to v2 cleanly', () => {
+    expect(Object.keys(GENRE_PROFILES).sort()).toEqual([
+      'arcade',
+      'crosser',
+      'paddle',
+      'platformer',
+      'shooter',
+    ]);
+
+    const v1Manifest: LegoProjectManifest = {
+      ...LEGO_TEMPLATES[0].defaultManifest,
+      schemaVersion: 1,
+      profile: undefined,
+      progression: undefined,
+    };
+    const v2 = migrateManifestV1ToV2(v1Manifest);
+    expect(v2.schemaVersion).toBe(2);
+    expect(v2.profile?.family).toBe('shooter');
+    expect(v2.progression?.lives).toBe(3);
+  });
+
+  it('validates all templates cleanly and catches ZP overflow, >8 sprites, and unknown asset licenses', () => {
+    for (const tpl of LEGO_TEMPLATES) {
+      const proj = generateProjectFromManifest(tpl.defaultManifest);
+      const res = validateManifest(tpl.defaultManifest, proj);
+      expect(res.valid, `Template ${tpl.id} validation errors: ${JSON.stringify(res.errors)}`).toBe(true);
+      expect(res.zpUsedBytes).toBeLessThanOrEqual(96);
+    }
+
+    const overflowManifest = migrateManifestV1ToV2(LEGO_TEMPLATES[0].defaultManifest);
+    for (let i = 0; i < 20; i++) {
+      overflowManifest.components.push({
+        id: `extra_${i}`,
+        type: 'SwarmSpawner',
+        label: `Extra ${i}`,
+        x: 100,
+        y: 100,
+        color: 7,
+        spriteSlot: (i % 6) + 2,
+        params: { speed: 2 },
+      });
+    }
+    overflowManifest.assets = [
+      { id: 'a1', kind: 'sprite', title: 'Alien PNG', license: 'unknown' },
+    ];
+    const invalidRes = validateManifest(overflowManifest);
+    expect(invalidRes.valid).toBe(false);
+    expect(invalidRes.errors.some((e) => e.code === 'ZP_BUDGET_EXCEEDED')).toBe(true);
+    expect(invalidRes.errors.some((e) => e.code === 'SPRITE_MUX_REQUIRED')).toBe(true);
+    expect(invalidRes.warnings.some((w) => w.code === 'LIC-001')).toBe(true);
+    expect(invalidRes.canExportPublic).toBe(false);
+  });
+});
+
+describe('Lego Codegen, Custom Hooks & Rules (R1.6, R1.8)', () => {
+  it('assembles and runs all 5 Lego templates in the C64 emulator', () => {
+    for (const tpl of LEGO_TEMPLATES) {
+      const proj = generateProjectFromManifest(tpl.defaultManifest);
+      const asm = assembleProject(proj, ENGINE_FILES);
+      expect(asm.errors, `Template ${tpl.id} ASM error: ${JSON.stringify(asm.errors)}`).toEqual([]);
+      expect(asm.ok).toBe(true);
+
+      const emu = new C64Emulator();
+      emu.loadPrg(asm.prgBytes);
+      emu.runFrame();
+      emu.runFrame();
+      expect(emu.getSnapshot().illegalOpcode).toBeNull();
+    }
+  });
+
+  it('preserves ; @custom-begin/end blocks across manifest edits and code regeneration', () => {
+    const manifest = promptToLegoManifest('sparatutto veloce navicella ciano');
+    const firstProj = generateProjectFromManifest(manifest);
+    const mainFile = firstProj.files.find((f) => f.name.endsWith('_main.asm'))!;
+    expect(mainFile.content).toContain('; @custom-begin init');
+    expect(mainFile.content).toContain('; @custom-begin update_frame');
+    expect(mainFile.content).toContain('; @custom-begin subroutines');
+
+    const editedContent = mainFile.content
+      .replace(
+        '; @custom-begin init\n; @custom-end init',
+        '; @custom-begin init\n    lda #$42\n    sta $03FE\n; @custom-end init'
+      )
+      .replace(
+        '; @custom-begin update_frame\n; @custom-end update_frame',
+        '; @custom-begin update_frame\n    inc $03FF\n; @custom-end update_frame'
+      );
+
+    const editedProject: GameProject = {
+      ...firstProj,
+      files: firstProj.files.map((f) => (f.id === mainFile.id ? { ...f, content: editedContent } : f)),
+    };
+
+    const updatedManifest: LegoProjectManifest = {
+      ...manifest,
+      screen: { ...manifest.screen, titleLine1: 'EDITED STAR DEFENDER' },
+    };
+
+    const regenerated = generateProjectFromManifest(updatedManifest, editedProject);
+    const regenMain = regenerated.files.find((f) => f.name.endsWith('_main.asm'))!;
+    const hooks = extractCustomHooks(regenMain.content);
+
+    expect(hooks.init).toContain('lda #$42');
+    expect(hooks.init).toContain('sta $03FE');
+    expect(hooks.update_frame).toContain('inc $03FF');
+    expect(regenMain.content).toContain('!scr "edited star defender", 0');
+
+    const asm = assembleProject(regenerated, ENGINE_FILES);
+    expect(asm.errors).toEqual([]);
+    expect(asm.ok).toBe(true);
+  });
+
+  it('compiles expanded R1.6 rules (on_pickup, on_game_over, spawn_bonus, set_state)', () => {
+    const manifest = migrateManifestV1ToV2(LEGO_TEMPLATES[0].defaultManifest);
+    manifest.rules.push(
+      {
+        id: 'r_bonus_spawn',
+        enabled: true,
+        label: 'Timer -> Spawn Bonus',
+        trigger: 'on_timer_tick',
+        actions: [{ type: 'spawn_bonus' }],
+      },
+      {
+        id: 'r_pickup_pts',
+        enabled: true,
+        label: 'Pickup -> +250 + Blip',
+        trigger: 'on_pickup',
+        actions: [
+          { type: 'add_score', value: 250 },
+          { type: 'play_sfx', sfxKind: 'blip' },
+        ],
+      },
+      {
+        id: 'r_gameover_sfx',
+        enabled: true,
+        label: 'Game Over -> Explosion + State 0',
+        trigger: 'on_game_over',
+        actions: [
+          { type: 'play_sfx', sfxKind: 'explosion' },
+          { type: 'set_state', value: 0 },
+        ],
+      }
+    );
+
+    const proj = generateProjectFromManifest(manifest);
+    const asm = assembleProject(proj, ENGINE_FILES);
+    expect(asm.errors).toEqual([]);
+    expect(asm.ok).toBe(true);
+    expect(asm.symbols['sd_spawn_bonus']).toBeDefined();
+  });
+});
+
+describe('Project Archive JSON & D64 Export (R0.7)', () => {
+  it('round-trips project + charset JSON archive and builds standard 174848-byte .d64 images', () => {
+    const proj = generateProjectFromManifest(LEGO_TEMPLATES[3].defaultManifest);
+    const json = exportProjectArchiveJson(proj);
+    const parsed = parseImportedProjectArchive(json);
+    expect(parsed.ok).toBe(true);
+    expect(parsed.bundle?.project.slug).toBe(proj.slug);
+    expect(parsed.bundle?.project.files.length).toBe(proj.files.length);
+
+    const bad = parseImportedProjectArchive('{invalid');
+    expect(bad.ok).toBe(false);
+
+    const asm = assembleProject(proj, ENGINE_FILES);
+    expect(asm.ok).toBe(true);
+    const d64 = buildD64DiskImage(proj.title, [{ name: 'pingpong', prgBytes: asm.prgBytes }]);
+    expect(d64.length).toBe(174848);
+  });
+});
+
+function makeRgba(width: number, height: number, paint: (x: number, y: number) => [number, number, number, number]): RgbaBuffer {
+  const data = new Uint8ClampedArray(width * height * 4);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const [r, g, b, a] = paint(x, y);
+      const i = (y * width + x) * 4;
+      data[i] = r;
+      data[i + 1] = g;
+      data[i + 2] = b;
+      data[i + 3] = a;
+    }
+  }
+  return { width, height, data };
+}
+
+describe('Graphic Asset Pipeline IR, Conversion, Deduplication & Licenses (R3.1, R3.5, R3.6, R3.10, R3.11)', () => {
+  it('validates assets/catalog.json against closed license enums (R3.1)', () => {
+    const catalog = catalogJson as AssetCatalogFile;
+    expect(catalog.schemaVersion).toBe(1);
+    expect(catalog.assets.length).toBeGreaterThanOrEqual(5);
+    for (const entry of catalog.assets) {
+      expect(ALLOWED_LICENSE_CLASSES.has(entry.license.class)).toBe(true);
+      expect(ALLOWED_LICENSE_IDS.has(entry.license.id)).toBe(true);
+      expect(entry.license.class).not.toBe('unknown');
+      expect(entry.hash.startsWith('sha256:')).toBe(true);
+    }
+  });
+
+  it('preserves opaque Black (#000000) as valid C64 color 0 and only treats alpha < threshold as transparent (L3 fix, R3.10)', () => {
+    const buf = makeRgba(24, 21, (x, y) => {
+      if (x === 0 && y === 0) return [0, 0, 0, 255]; // Nero opaco reale
+      if (x === 1 && y === 0) return [0, 0, 0, 0];   // Trasparente reale
+      return [255, 255, 255, 255];
+    });
+    const res = convertRgbaToC64Sprite(buf, { mode: 'hires', fit: 'pixel-exact', palette: 'pepto' });
+    expect(res.pixels[0][0]).toBe(1); // Nero opaco disegnato come pixel pieno
+    expect(res.pixels[0][1]).toBe(0); // Alpha=0 trasparente
+    expect(res.distinctColors).toBe(2); // Nero + Bianco -> genera errore hires SPR-001
+    expect(res.asset.constraints.issues.some((i) => i.code === 'SPR-001')).toBe(true);
+  });
+
+  it('optimizes shared MCOL0/MCOL1 across a multicolor sprite set and exports valid ACME ASM (L5/L6 fix, R3.10)', () => {
+    const sprA = makeRgba(12, 21, (x) =>
+      x < 4 ? [0, 0, 0, 255] : x < 8 ? [255, 255, 255, 255] : [136, 57, 50, 255]
+    );
+    const sprB = makeRgba(12, 21, (x) =>
+      x < 4 ? [0, 0, 0, 255] : x < 8 ? [255, 255, 255, 255] : [103, 182, 189, 255]
+    );
+    const setRes = convertRgbaSetToC64Sprites(
+      [
+        { id: 'hero_a', buffer: sprA },
+        { id: 'hero_b', buffer: sprB },
+      ],
+      { mode: 'multicolor', fit: 'pixel-exact' }
+    );
+    expect(setRes.results.length).toBe(2);
+    expect(setRes.results[0].mcol0).toBe(setRes.sharedColors[0]);
+    expect(setRes.results[0].mcol1).toBe(setRes.sharedColors[1]);
+    expect(setRes.results[1].mcol0).toBe(setRes.sharedColors[0]);
+    expect(setRes.results[1].mcol1).toBe(setRes.sharedColors[1]);
+
+    const asmBlock = exportC64SpriteToAcmeAsm(setRes.results[0].asset, 'gm');
+    expect(asmBlock).toContain('gm_hero_a:');
+    expect(asmBlock).toContain('MCOL0($D025)=');
+    expect((asmBlock.match(/!byte /g) ?? []).length).toBe(22); // 21 righe * 3 + 1 byte padding
+  });
+
+  it('deduplicates tiles in hires/multicolor tilesets and emits CHR-002 above 256 unique tiles (R3.11)', () => {
+    // 16x8 con due tile 8x8 identici -> deduplicato ad 1 solo carattere
+    const repeated = makeRgba(16, 8, (x, y) => ((x % 8) === y ? [255, 255, 255, 255] : [0, 0, 0, 255]));
+    const dedupRes = convertRgbaToC64Tileset(repeated, { mode: 'hires', deduplicate: true });
+    expect(dedupRes.cellCols).toBe(2);
+    expect(dedupRes.cellRows).toBe(1);
+    expect(dedupRes.uniqueCount).toBe(1);
+    expect(dedupRes.screenMap[0]).toEqual([0, 0]);
+
+    // 257 tile distinti (17x16 celle = 272 celle) -> supera limite 256 -> CHR-002
+    const overflow = makeRgba(17 * 8, 16 * 8, (x, y) => {
+      const cellIdx = Math.floor(y / 8) * 17 + Math.floor(x / 8);
+      const localBit = (y % 8) * 8 + (x % 8);
+      // Codifica binaria dell'indice cella nei primi 9 pixel del tile per garantire unicità
+      const on = localBit < 9 ? ((cellIdx >> localBit) & 1) === 1 : false;
+      return on ? [255, 255, 255, 255] : [0, 0, 0, 255];
+    });
+    const ovRes = convertRgbaToC64Tileset(overflow, { mode: 'hires', deduplicate: true });
+    expect(ovRes.uniqueCount).toBe(272);
+    expect(ovRes.issues.some((i) => i.code === 'CHR-002')).toBe(true);
+  });
+
+  it('round-trips Spritemate .spm JSON -> C64Asset -> ACME ASM -> 6502 assembler (R3.6)', () => {
+    const spm = JSON.stringify({
+      colors: { '0': 0, '1': 15, '3': 2 },
+      sprites: [
+        {
+          name: 'knight_walk',
+          color: 7,
+          multicolor: true,
+          pixels: Array.from({ length: 21 }, (_, r) =>
+            Array.from({ length: 12 }, (__, c) => (r === c ? 2 : r % 2 === 0 ? 1 : 0))
+          ),
+        },
+      ],
+    });
+    const assets = parseSpritemateJson(spm);
+    expect(assets.length).toBe(1);
+    expect(assets[0].mode).toBe('multicolor');
+    expect(assets[0].colors.shared).toEqual([15, 2]);
+
+    const sprAsm = exportC64SpriteToAcmeAsm(assets[0], 'kn');
+    const proj: GameProject = {
+      id: 'spm-test',
+      slug: 'spm-test',
+      prefix: 'kn',
+      title: 'SPM Roundtrip',
+      description: 'Test .spm',
+      borderColor: 0,
+      bgColor: 0,
+      textColor: 1,
+      usesSprites: true,
+      usesSid: false,
+      usesInput: false,
+      titleLine1: 'SPM',
+      titleLine2: 'OK',
+      files: [
+        {
+          id: 'kn-main',
+          path: 'games/spm-test/kn_main.asm',
+          name: 'kn_main.asm',
+          folder: 'game',
+          content: `* = $0801\n!byte $0B,$08,$0A,$00,$9E,$32,$30,$36,$34,$00,$00,$00\n* = $0810\njmp kn_start\n* = $0813\n!src "engine.asm"\n* = $2000\n${sprAsm}\n* = $2400\nkn_start:\n    jsr vic_init\nkn_halt:\n    jmp kn_halt\n`,
+        },
+      ],
+    };
+    const asm = assembleProject(proj, ENGINE_FILES);
+    expect(asm.errors).toEqual([]);
+    expect(asm.ok).toBe(true);
+    expect(asm.symbols['kn_knight_walk']).toBe(0x2000);
+  });
+
+  it('blocks public export on unknown/restricted licenses and generates CREDITS.txt (R3.5)', () => {
+    const blocked = checkExportLicenses([
+      { id: 'a1', title: 'Mystery', license: 'unknown' },
+      { id: 'a2', title: 'Restricted', license: 'restricted-terms' },
+    ]);
+    expect(blocked.canExportPublic).toBe(false);
+    expect(blocked.issues.some((i) => i.code === 'LIC-001')).toBe(true);
+    expect(blocked.issues.some((i) => i.code === 'LIC-002')).toBe(true);
+
+    const allowed = checkExportLicenses([
+      { id: 'a3', title: 'Hero Sprite', author: 'PixelArtist', license: 'CC-BY-4.0', url: 'https://example.org/hero' },
+    ]);
+    expect(allowed.canExportPublic).toBe(true);
+
+    const credits = generateCreditsText('Test Game', [
+      { id: 'a3', kind: 'sprite', title: 'Hero Sprite', author: 'PixelArtist', license: 'cc-by', url: 'https://example.org/hero' },
+    ]);
+    expect(credits).toContain('CREDITS — Test Game');
+    expect(credits).toContain('Hero Sprite [a3]');
+    expect(credits).toContain('PixelArtist');
+  });
+});
+
