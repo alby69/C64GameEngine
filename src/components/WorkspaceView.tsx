@@ -47,6 +47,7 @@ import {
 import { validateManifest } from '../utils/manifestValidator';
 import { generateCreditsText } from '../utils/c64AssetIR';
 import { exportProjectArchiveJson, parseImportedProjectArchive } from '../utils/projectStorage';
+import { AssetBrowserModal } from './AssetBrowserModal';
 import { C64Monitor, LiveHardwareState } from './C64Monitor';
 import {
   LegoCenterViewport,
@@ -95,6 +96,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
 }) => {
   const importInputRef = useRef<HTMLInputElement | null>(null);
   const [importError, setImportError] = useState<string | null>(null);
+  const [showAssetBrowser, setShowAssetBrowser] = useState(false);
   const activeProject = projects.find((p) => p.id === activeProjectId) ?? projects[0];
   const allFiles: VirtualFile[] = useMemo(
     () => [...activeProject.files, ...ENGINE_FILES, ...DOC_FILES],
@@ -483,6 +485,16 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
               Codice ASM
             </button>
           </div>
+          {draftManifest && (
+            <button
+              type="button"
+              onClick={() => setShowAssetBrowser(true)}
+              className="w-full py-1.5 px-2.5 rounded border border-[#2a3347] bg-[#0d1117] hover:border-[#4f6df5] text-[11px] font-medium text-[#7ee787] flex items-center justify-center gap-1.5 transition-colors"
+            >
+              <FolderOpen className="w-3.5 h-3.5" />
+              Catalogo Asset ({draftManifest.assets?.length ?? 0})
+            </button>
+          )}
         </div>
 
         {studioMode === 'lego' && draftManifest ? (
@@ -1165,6 +1177,18 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
           )}
         </div>
       </aside>
+
+      {showAssetBrowser && draftManifest && (
+        <AssetBrowserModal
+          existingAssetIds={(draftManifest.assets ?? []).map((a) => a.id)}
+          onInsertAsset={(asset) => {
+            const next = cloneLegoManifest(draftManifest);
+            next.assets = [...(next.assets ?? []), asset];
+            commitManifest(next);
+          }}
+          onClose={() => setShowAssetBrowser(false)}
+        />
+      )}
     </div>
   );
 };

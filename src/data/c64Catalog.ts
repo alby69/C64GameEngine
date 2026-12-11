@@ -65,7 +65,6 @@ import dkSprites from '../../games/donkey-kong/dk_sprites.asm?raw';
 import apiReferenceMd from '../../docs/api_reference.md?raw';
 import gettingStartedMd from '../../docs/getting_started.md?raw';
 import memoryMapMd from '../../docs/memory_map.md?raw';
-import specAssetGraficiMd from '../../docs/SPEC_ASSET_GRAFICI.md?raw';
 
 export interface C64Color {
   id: number;
@@ -146,7 +145,6 @@ export const DOC_FILES: VirtualFile[] = [
   { id: 'doc-start', path: 'docs/getting_started.md', name: 'getting_started.md', folder: 'docs', readOnly: true, content: gettingStartedMd },
   { id: 'doc-api', path: 'docs/api_reference.md', name: 'api_reference.md', folder: 'docs', readOnly: true, content: apiReferenceMd },
   { id: 'doc-mem', path: 'docs/memory_map.md', name: 'memory_map.md', folder: 'docs', readOnly: true, content: memoryMapMd },
-  { id: 'doc-gfx', path: 'docs/SPEC_ASSET_GRAFICI.md', name: 'SPEC_ASSET_GRAFICI.md', folder: 'docs', readOnly: true, content: specAssetGraficiMd },
 ];
 
 export const BUILTIN_PROJECTS: GameProject[] = [

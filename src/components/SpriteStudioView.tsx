@@ -24,8 +24,16 @@ import {
   spriteGridToAcmeAsm,
   spriteGridToAcmeMulticolorAsm,
 } from '../utils/c64Utils';
-import { C64FitMode, C64PaletteId } from '../utils/c64AssetIR';
-import { convertPngToC64Sprite, importSpritemateFile } from '../utils/pngToC64';
+import { downloadBinaryFile } from '../utils/acmeAssembler';
+import {
+  C64Asset,
+  RgbaBuffer,
+  SpriteConvertOutput,
+  exportC64SpriteToBinary,
+  exportC64SpriteToSpritemateJson,
+} from '../utils/c64AssetIR';
+import { decodeImageFileToRgba, importSpritemateFile } from '../utils/pngToC64';
+import { AssetImportModal } from './AssetImportModal';
 
 interface SpriteStudioViewProps {
   activeProject: GameProject;
@@ -175,8 +183,7 @@ export const SpriteStudioView: React.FC<SpriteStudioViewProps> = ({
   const [copied, setCopied] = useState<string | null>(null);
   const [savedNotice, setSavedNotice] = useState(false);
   const [pngWarning, setPngWarning] = useState<string | null>(null);
-  const [importFit, setImportFit] = useState<C64FitMode>('contain');
-  const [importPalette, setImportPalette] = useState<C64PaletteId>('studio');
+  const [pendingImport, setPendingImport] = useState<{ fileName: string; rgba: RgbaBuffer } | null>(null);
 
   const applyImportedSpriteGrid = (
     sprMode: 'hires' | 'multicolor',
@@ -209,15 +216,17 @@ export const SpriteStudioView: React.FC<SpriteStudioViewProps> = ({
     e.target.value = '';
     if (!file) return;
     try {
-      const res = await convertPngToC64Sprite(file, multicolorMode ? 'multicolor' : 'hires', {
-        fit: importFit,
-        palette: importPalette,
-      });
-      applyImportedSpriteGrid(res.mode, res.pixels, res.primaryColor, res.mcol0, res.mcol1);
-      setPngWarning(res.warning);
+      const rgba = await decodeImageFileToRgba(file);
+      setPendingImport({ fileName: file.name, rgba });
     } catch (err) {
       setPngWarning(err instanceof Error ? err.message : 'Impossibile decodificare il file PNG selezionato.');
     }
+  };
+
+  const handleApplyPngModal = (res: SpriteConvertOutput) => {
+    applyImportedSpriteGrid(res.mode, res.pixels, res.primaryColor, res.mcol0, res.mcol1);
+    setPngWarning(res.warning);
+    setPendingImport(null);
   };
 
   const handleImportSpritemate = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -476,27 +485,6 @@ export const SpriteStudioView: React.FC<SpriteStudioViewProps> = ({
             <BookOpen className="w-3.5 h-3.5" />
             {showGuide ? 'Nascondi Guida' : 'Come Creare Sprite'}
           </button>
-          <select
-            value={importPalette}
-            onChange={(e) => setImportPalette(e.target.value as C64PaletteId)}
-            aria-label="Palette importazione C64"
-            className="px-2 py-2 rounded-lg border border-[#2a3347] bg-[#161b26] text-xs text-[#c9d1d9]"
-          >
-            <option value="studio">Palette Studio</option>
-            <option value="pepto">Palette Pepto</option>
-            <option value="vice">Palette VICE</option>
-          </select>
-          <select
-            value={importFit}
-            onChange={(e) => setImportFit(e.target.value as C64FitMode)}
-            aria-label="Adattamento PNG"
-            className="px-2 py-2 rounded-lg border border-[#2a3347] bg-[#161b26] text-xs text-[#c9d1d9]"
-          >
-            <option value="contain">Fit: Contain</option>
-            <option value="cover">Fit: Cover</option>
-            <option value="pixel-exact">Fit: Pixel-exact</option>
-            <option value="stretch">Fit: Stretch</option>
-          </select>
           <label className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#2a3347] bg-[#161b26] text-xs font-medium text-[#7ee787] hover:border-[#4f6df5] cursor-pointer transition-colors whitespace-nowrap shrink-0">
             <Upload className="w-3.5 h-3.5" />
             Importa PNG
@@ -1040,11 +1028,11 @@ export const SpriteStudioView: React.FC<SpriteStudioViewProps> = ({
             <span className="text-xs font-semibold text-[#e6edf3]">
               Output ACME ({blockHex} · 64 byte)
             </span>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
               <button
                 type="button"
                 onClick={() => handleCopy(generatedAsm, 'asm')}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-[#2a3347] bg-[#0d1117] text-xs text-[#c9d1d9] hover:text-white"
+                className="inline-flex items-center gap-1 px-2 py-1 rounded border border-[#2a3347] bg-[#0d1117] text-xs text-[#c9d1d9] hover:text-white"
               >
                 {copied === 'asm' ? <Check className="w-3.5 h-3.5 text-[#7ee787]" /> : <Copy className="w-3.5 h-3.5" />}
                 {copied === 'asm' ? 'Copiato' : 'Copia'}
@@ -1052,10 +1040,103 @@ export const SpriteStudioView: React.FC<SpriteStudioViewProps> = ({
               <button
                 type="button"
                 onClick={() => downloadTextFile(`${label || 'sprite'}.asm`, generatedAsm)}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-[#2a3347] bg-[#0d1117] text-xs text-[#c9d1d9] hover:text-white"
+                className="inline-flex items-center gap-1 px-2 py-1 rounded border border-[#2a3347] bg-[#0d1117] text-xs text-[#c9d1d9] hover:text-white"
               >
                 <Download className="w-3.5 h-3.5" />
                 .asm
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const ir: C64Asset = {
+                    schema: 'c64asset/1',
+                    id: label || 'sprite_custom',
+                    kind: 'sprite',
+                    mode: multicolorMode ? 'multicolor' : 'hires',
+                    size: { w: multicolorMode ? 12 : 24, h: 21, frames: 1 },
+                    colors: {
+                      palette: 'studio',
+                      own: colorId,
+                      shared: multicolorMode ? [mcol0Id, mcol1Id] : undefined,
+                    },
+                    frames: [{ rows: multicolorMode ? mcPixels : pixels }],
+                    provenance: {
+                      source: { type: 'upload', ref: `${activeProject.slug}:${label}`, retrievedOn: new Date().toISOString().slice(0, 10) },
+                      author: 'Utente Studio',
+                      license: { id: 'own', class: 'own', attributionRequired: false },
+                      hash: `sha256:${(label || 'sprite').padEnd(16, '0').slice(0, 16)}`,
+                      importer: { name: 'sprite-studio', version: '1.0.0' },
+                    },
+                    constraints: { status: 'ok', issues: [] },
+                  };
+                  downloadBinaryFile(`${label || 'sprite'}.bin`, exportC64SpriteToBinary(ir));
+                }}
+                title="Esporta sprite binario 64 byte (GFX-EXP-02)"
+                className="px-2 py-1 rounded border border-[#2a3347] bg-[#0d1117] text-xs font-mono text-[#79c0ff] hover:text-white"
+              >
+                .bin
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const ir: C64Asset = {
+                    schema: 'c64asset/1',
+                    id: label || 'sprite_custom',
+                    kind: 'sprite',
+                    mode: multicolorMode ? 'multicolor' : 'hires',
+                    size: { w: multicolorMode ? 12 : 24, h: 21, frames: 1 },
+                    colors: {
+                      palette: 'studio',
+                      own: colorId,
+                      shared: multicolorMode ? [mcol0Id, mcol1Id] : undefined,
+                    },
+                    frames: [{ rows: multicolorMode ? mcPixels : pixels }],
+                    provenance: {
+                      source: { type: 'upload', ref: `${activeProject.slug}:${label}`, retrievedOn: new Date().toISOString().slice(0, 10) },
+                      author: 'Utente Studio',
+                      license: { id: 'own', class: 'own', attributionRequired: false },
+                      hash: `sha256:${(label || 'sprite').padEnd(16, '0').slice(0, 16)}`,
+                      importer: { name: 'sprite-studio', version: '1.0.0' },
+                    },
+                    constraints: { status: 'ok', issues: [] },
+                  };
+                  downloadTextFile(`${label || 'sprite'}.spm`, exportC64SpriteToSpritemateJson([ir]));
+                }}
+                title="Esporta formato Spritemate .spm (GFX-EXP-06)"
+                className="px-2 py-1 rounded border border-[#2a3347] bg-[#0d1117] text-xs font-mono text-[#d2a8ff] hover:text-white"
+              >
+                .spm
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const ir: C64Asset = {
+                    schema: 'c64asset/1',
+                    id: label || 'sprite_custom',
+                    kind: 'sprite',
+                    mode: multicolorMode ? 'multicolor' : 'hires',
+                    size: { w: multicolorMode ? 12 : 24, h: 21, frames: 1 },
+                    colors: {
+                      palette: 'studio',
+                      own: colorId,
+                      shared: multicolorMode ? [mcol0Id, mcol1Id] : undefined,
+                    },
+                    frames: [{ rows: multicolorMode ? mcPixels : pixels }],
+                    provenance: {
+                      source: { type: 'upload', ref: `${activeProject.slug}:${label}`, retrievedOn: new Date().toISOString().slice(0, 10) },
+                      author: 'Utente Studio',
+                      license: { id: 'own', class: 'own', attributionRequired: false },
+                      hash: `sha256:${(label || 'sprite').padEnd(16, '0').slice(0, 16)}`,
+                      importer: { name: 'sprite-studio', version: '1.0.0' },
+                    },
+                    constraints: { status: 'ok', issues: [] },
+                  };
+                  downloadTextFile(`${label || 'sprite'}.c64asset.json`, JSON.stringify(ir, null, 2));
+                }}
+                title="Esporta IR JSON c64asset/1 (GFX-EXP-03)"
+                className="px-2 py-1 rounded border border-[#2a3347] bg-[#0d1117] text-xs font-mono text-[#7ee787] hover:text-white"
+              >
+                IR
               </button>
             </div>
           </div>
@@ -1064,6 +1145,16 @@ export const SpriteStudioView: React.FC<SpriteStudioViewProps> = ({
           </pre>
         </aside>
       </div>
+
+      {pendingImport && (
+        <AssetImportModal
+          fileName={pendingImport.fileName}
+          rgba={pendingImport.rgba}
+          initialMode={multicolorMode ? 'multicolor' : 'hires'}
+          onApply={handleApplyPngModal}
+          onClose={() => setPendingImport(null)}
+        />
+      )}
     </div>
   );
 };

@@ -2,7 +2,7 @@
 
 > **Visione:** creare un gioco per Commodore 64 descrivendolo a parole. L'utente passa da wizard guidati e/o da una chat; agenti AI specializzati compilano un *manifest* validato; un codegen deterministico produce l'assembly 6502; l'utente prova il gioco nell'emulatore e lo affina.
 >
-> Ultimo aggiornamento: 11 dicembre 2026 · Specifiche asset: [`docs/SPEC_ASSET_GRAFICI.md`](docs/SPEC_ASSET_GRAFICI.md)
+> Ultimo aggiornamento: 11 dicembre 2026
 > Componente esterno futuro: **AgentMesh** (ID `AM-*`, vedi `agentmesh/docs/PROPOSTE_C64.md`)
 
 **Legenda** — Sforzo: `S` ≤ 2 giorni · `M` ≈ 1 settimana · `L` ≥ 2 settimane. Priorità: 🔴 blocca il resto · 🟡 importante · 🟢 desiderabile.
@@ -14,9 +14,10 @@ Ogni voce ha un criterio di accettazione verificabile; una voce è chiusa solo q
 
 1. **Manifest-first:** l'AI produce dati validati (`project.json`), non assembly. L'assembly nasce dal codegen deterministico.
 2. **Nessun fallback silenzioso:** se l'output AI non è valido si ripara o si segnala l'errore, mai si inventa un default.
-3. **Utente nel ciclo:** ogni modifica AI è un diff accettabile/rifiutabile.
-4. **Licenze tracciate:** ogni asset ha provenienza e licenza; `unknown` non esce in export pubblico.
-5. **Indipendenza:** C64GameEngine funziona senza AgentMesh e senza AI (modalità manuale sempre disponibile).
+3. **Utente nel ciclo:** ogni modifica AI è un diff accettabile/rifiutabile; nessun asset o scelta estetica viene inserita dall'AI senza conferma.
+4. **Licenze tracciate (enum chiuso):** classi ammesse `free-reuse` (`CC0`, `public-domain`), `attribution` (`CC-BY-3.0`, `CC-BY-4.0`, `CC-BY-SA-4.0`), `restricted-terms`, `own`, `unknown`. `unknown` è solo locale e blocca l'export pubblico (`LIC-001`); `restricted-terms` richiede accettazione esplicita (`LIC-002`); `attribution` genera `CREDITS.txt` (`LIC-003`).
+5. **Determinismo e purezza:** stesso input + stesse opzioni producono identico IR `c64asset/1` e byte ACME su browser e Node; decodifica file/DOM separata dagli algoritmi puri.
+6. **Indipendenza:** C64GameEngine funziona senza AgentMesh e senza AI (modalità manuale sempre disponibile).
 
 ---
 
@@ -26,7 +27,7 @@ Riepilogo di ciò che esiste (il dettaglio, con date e note, è nella vista `src
 
 - Engine a 17 moduli opt-in: VIC-II, SID, sprite, multiplexer 24 sprite, raster lanes, tilemap+RLE, collisioni (AABB, `$D01E`, tile), musica 3 voci, input joystick/tastiera, testo, matematica, `object_pool`, `platformer_physics`, `platformer_player` + `engine_api.inc` e `c64assert.inc`.
 - 7 giochi: `hello`, `space-invaders`, `asteroids`, `frog`, `donkey-kong`, `f1`, `caverne`.
-- Studio web: workspace/IDE, wizard, editor sprite/charset/schermi/mappe, SID Studio, emulatore + monitor/debugger, profiler cicli, export `.d64`/`.c64proj.json`/`CREDITS.txt`, import PNG→C64 (Lab + IR `C64Asset` + tileset deduplicati) + import `.spm`, sistema LEGO (`project.json` v2 + codegen + hook `@custom`, 5 template).
+- Studio web: workspace/IDE, wizard, editor sprite/charset/schermi/mappe, SID Studio, emulatore + monitor/debugger, profiler cicli, export `.d64`/`.c64proj.json`/`CREDITS.txt`, import PNG→C64 (Lab + IR `C64Asset` + dithering 2×2 + anteprima/mappa errori + tileset deduplicati), import/export `.spm`, Asset Browser da catalogo, sistema LEGO (`project.json` v2 + codegen + hook `@custom`, 5 template).
 - Test: emulatore 6502 `tools/c64test.py` su tutti e 7 i giochi; suite unitaria Vitest (`npm test`).
 - Docker (nginx + ACME), CI GitHub Actions (`.github/workflows/ci.yml`), script Windows/Linux.
 
@@ -40,7 +41,7 @@ Riepilogo di ciò che esiste (il dettaglio, con date e note, è nella vista `src
 | Giochi | `hello`, `space-invaders`, `asteroids`, `frog`, `donkey-kong`, `f1`, `caverne` — **compilano tutti** | `acmeAssembler.ts` + CI ACME |
 | Test | `c64test.py` con test su tutti e 7 i giochi (`make test-all`) + suite unitaria Vitest (`npm test`) | `tools/c64test.py`, `src/utils/__tests__/core.test.ts` |
 | Frontend & Storage | React 18 + Vite + Tailwind; `tsc --noEmit` e `vite build` OK; persistenza IndexedDB + `.c64proj.json` | `src/utils/projectStorage.ts` |
-| Pipeline Asset Grafici | IR `C64Asset`, conversione CIE Lab (nero reale valido, `MCOL0/MCOL1`), tileset deduplicati, import `.spm`, `CREDITS.txt` e catalogo chiuso | `src/utils/c64AssetIR.ts`, `assets/catalog.json` |
+| Pipeline Asset Grafici | IR `C64Asset`, conversione CIE Lab (nero reale valido, `MCOL0/MCOL1`, dithering 2×2), Dialogo Importazione con mappa errori, Asset Browser, Tiled/raw/.spm, `CREDITS.txt` | `src/utils/c64AssetIR.ts`, `AssetImportModal.tsx`, `AssetBrowserModal.tsx` |
 | Sistema LEGO | 5 template, 5 `GENRE_PROFILES`, Manifest v2 (`schemas/c64-manifest.schema.json`), validatore semantico, hook `@custom-begin/end` | `src/data/legoRegistry.ts`, `manifestValidator.ts` |
 | CI | Workflow GitHub Actions configurato (frontend `typecheck`/`test`/`build` + `acme` + `c64test.py`) | `.github/workflows/ci.yml` |
 | Backend / AI | **Assenti** (solo parser prompt locale `promptToLegoManifest`, nessun LLM in runtime) | `package.json`, `src/` |
@@ -70,17 +71,23 @@ Riepilogo di ciò che esiste (il dettaglio, con date e note, è nella vista `src
                                  Revisione umana ─► export .prg / .d64 + CREDITS
 ```
 
+### Vincoli hardware e codici di validazione asset (`SPR-*`, `CHR-*`, `MAP-*`, `MEM-*`, `LIC-*`)
+
+- **Sprite VIC-II:** Hires `24×21` (1 colore `$D027–$D02E` + trasparente, 63+1 byte a `$2000` / blocco `$80+`); Multicolor `12×21` doppi pixel (`00`=trasparente, `01`=MCOL0 `$D025`, `10`=proprio, `11`=MCOL1 `$D026` comuni agli sprite attivi).
+- **Charset & Schermo:** Hires `8×8` (1 ink Color RAM + `$D021`), Multicolor `4×8` (`$D021/$D022/$D023` + colore 0–7 con bit 3 attivo in Color RAM), max 256 caratteri (`2048 B` a `$3000`); Screen `40×25` (`1000+1000 B`); Mappe `N×M` con RLE (`tilemap.asm`).
+- **Codici stabili:** `SPR-001` (>1 colore hires), `SPR-002` (>3 colori multicolor), `SPR-003` (conflitto `MCOL0/MCOL1` nell'insieme), `SPR-004` (aspect ratio lontano da 24:21), `CHR-001` (troppi colori nella cella), `CHR-002` (>256 tile distinti), `MAP-001` (indice tile fuori range), `MEM-001` (sovrapposizione segmenti), `LIC-001` (`unknown` in export pubblico), `LIC-002` (`restricted-terms` senza override), `LIC-003` (attribuzione senza testo/autore).
+
 ---
 
 ## Fase 0 — Igiene e fondamenta  *(prerequisito di tutto)*
 
 | ID | Voce | Pri | Sforzo | Criterio di accettazione |
 |---|---|---|---|---|
-| R0.1 | Sistemare `engine_api.inc` e `c64assert.inc` (sintassi `#ifndef`, jump table, `DEBUG_MODE`, `debug_panic`) | 🔴 | M | Un gioco di prova che li include compila con ACME/assembler browser e supera i test `debug_panic`. **(Completato)** |
+| R0.1 | Sistemare `engine_api.inc` e `c64assert.inc` (sintassi `!ifdef`, jump table, `DEBUG_MODE`, `debug_panic`) | 🔴 | M | Un gioco di prova che li include compila con ACME/assembler browser e supera i test `debug_panic`. **(Completato)** |
 | R0.2 | CI GitHub Actions: build ACME → compila **tutti** i giochi → `c64test` su tutti → `tsc --noEmit` → `vite build` | 🔴 | S | Pipeline `.github/workflows/ci.yml` configurata; verifica finale attesa su PR GitHub |
 | R0.3 | Test reali per `f1` e `caverne`; aggiungere `caverne` a `make test-all` | 🟡 | M | Ogni gioco ha ≥ 1 test di comportamento in `c64test.py`. **(Completato)** |
 | R0.4 | Aggiornare README/`getting_started`/`api_reference` (7 giochi, 17 moduli); rimuovere `@supabase/supabase-js` | 🟡 | S | Elenchi nel README coincidono con il contenuto del repo e dipendenza rimossa. **(Completato)** |
-| R0.5 | Test di conformità assembler browser ↔ ACME: stesso `.prg` byte-per-byte per tutti i giochi | 🔴 | M | Tutti i 7 giochi assemblano e avviano su `C64Emulator` in Vitest; parità byte-per-byte vs ACME CLI da verificare in CI |
+| R0.5 | Test di conformità assembler browser ↔ ACME: stesso `.prg` byte-per-byte per tutti i giochi e per ASM generati da asset | 🔴 | M | Tutti i 7 giochi assemblano e avviano su `C64Emulator` in Vitest; parità byte-per-byte vs ACME CLI da verificare in CI |
 | R0.6 | Unificare `tools/wizard.py` e wizard web; prefisso ACME generato senza collisioni | 🟡 | M | `deriveUniquePrefix` / `derive_unique_prefix` e Schema v2 su entrambi i generatori + test collisioni. **(Completato)** |
 | R0.7 | Persistenza robusta: export/import progetto (`.c64proj.json`), charset inclusi nel progetto, IndexedDB | 🟡 | M | Salvataggio in IndexedDB ed export/import `.c64proj.json` con charset inclusi testato. **(Completato)** |
 | R0.8 | Test unitari frontend (Vitest) per codegen, validatori, `d64Builder`, `pngToC64` | 🟡 | M | Suite Vitest `npm test` verde sui moduli puri. **(Completato)** |
@@ -93,7 +100,7 @@ Riepilogo di ciò che esiste (il dettaglio, con date e note, è nella vista `src
 
 | ID | Voce | Pri | Sforzo | Criterio di accettazione |
 |---|---|---|---|---|
-| R1.1 | Estrarre un pacchetto **`@c64/core`** senza dipendenze da Vite/React (manifest, codegen, assembler, validatori, conversione PNG) + CLI headless **`c64forge`** (`validate`, `generate`, `assemble`, `test`, `export-d64`) | 🔴 | L | `c64forge generate` produce un `.prg` identico a quello dello Studio; usabile da Node senza browser |
+| R1.1 | Estrarre un pacchetto **`@c64/core`** senza dipendenze da Vite/React (manifest, codegen, assembler, validatori, conversione PNG/IR) + CLI headless **`c64forge`** (`validate`, `generate`, `assemble`, `test`, `export-d64`, `asset`) | 🔴 | L | `c64forge generate` produce un `.prg` identico a quello dello Studio; usabile da Node senza browser |
 | R1.2 | **JSON Schema** del manifest (`schemas/c64-manifest.schema.json`), `schemaVersion: 2`, migrazione automatica v1→v2 | 🔴 | M | Tutti i manifest migrano e validano; schema pubblicato in `schemas/c64-manifest.schema.json`. **(Completato)** |
 | R1.3 | **Validatore semantico**: budget zero page `$20-$7F`, sovrapposizioni di memoria (segmenti ACME), slot sprite, coerenza regole↔componenti, budget cicli per frame | 🔴 | L | Messaggi d'errore leggibili con riferimento al campo (`validateManifest()`) + test su casi sbagliati. **(Completato)** |
 | R1.4 | **Registro dei profili di gioco** (`GenreProfile`): famiglia/sottotipo → template, moduli engine, domande wizard, componenti/regole ammessi, vincoli | 🔴 | M | Le 5 famiglie esistenti descritte in `GENRE_PROFILES`; il wizard legge dal registro. **(Completato)** |
@@ -116,32 +123,32 @@ Riepilogo di ciò che esiste (il dettaglio, con date e note, è nella vista `src
 | R2.4 | "Perché?" contestuali riusando i testi `knowledge` (hardware nascosto di default) | 🟢 | S | Ogni campo ha spiegazione espandibile |
 | R2.5 | Navigazione a **tre spazi** (Crea · Rifinisci · Gioca/Esporta); Roadmap/Guida in menu secondario; il wizard raggiungibile dalla nav | 🟡 | M | Test di usabilità con ≥ 3 persone nuove: primo gioco giocabile senza aiuto |
 | R2.6 | Layout a 3 colonne nello spazio Crea (chat/wizard · emulatore · ispettore) + console errori | 🟡 | M | Anteprima aggiornata a ogni modifica del manifest |
-| R2.7 | Modalità **Semplice/Esperta** (nasconde hex, registri, zero page) | 🟡 | S | Toggle persistente |
+| R2.7 | Modalità **Semplice/Esperta** (nasconde hex, registri, zero page e mostra riepiloghi umani dei vincoli asset) | 🟡 | S | Toggle persistente anche nei dialoghi asset |
 | R2.8 | Spezzare `C64Monitor.tsx` (~4000 righe) e `legoCodegen.ts` (~2400); caricamento dinamico dei pannelli | 🟢 | L | Nessun chunk > 500 kB nel build; nessun file > ~800 righe |
-| R2.9 | Store unico + cronologia con **undo/redo** del manifest | 🟡 | M | Undo/redo coprono wizard, editor e modifiche AI |
+| R2.9 | Store unico + cronologia con **undo/redo** del manifest (incluse importazioni e auto-fix asset) | 🟡 | M | Undo/redo coprono wizard, editor, import asset e modifiche AI |
 | R2.10 | Errori ACME tradotti in frasi comprensibili (regole deterministiche; AI in Fase 4) | 🟢 | M | I 10 errori più comuni hanno messaggio umano |
 | R2.11 | `ROADMAP.md` come unica fonte: `RoadmapView` lo legge (`?raw`) invece di duplicare i dati in TS | 🟢 | S | `RoadmapView.tsx` legge direttamente `ROADMAP.md?raw` senza liste duplicate. **(Completato)** |
 
 ---
 
-## Fase 3 — Libreria di asset
+## Fase 3 — Libreria e pipeline asset grafici/audio
 
-*Dipende da: R1.2, R1.5. Specifiche di dettaglio: [`docs/SPEC_ASSET_GRAFICI.md`](docs/SPEC_ASSET_GRAFICI.md) (requisiti `GFX-*`).*
+*Dipende da: R1.2, R1.5.*
 
 | ID | Voce | Pri | Sforzo | Criterio di accettazione |
 |---|---|---|---|---|
-| R3.1 | Schema `assets/catalog.json` (`schemas/c64-asset-catalog.schema.json`) con **licenza come enum chiuso**, attribuzione, tag, anteprima, hash | 🔴 | S | Schema e catalogo iniziale `assets/catalog.json` validati in test; `unknown` bloccato in export pubblico. **(Completato)** |
-| R3.2 | Pipeline d'importazione: scala nearest-neighbor/area, quantizzazione palette C64, controllo vincoli (`SPR-*`, `CHR-*`), report di conformità, anteprima "come sul C64" | 🔴 | L | Suite di prova in test; dialogo Studio completo con affiancamento originale/mappa errori da completare |
-| R3.3 | Popolare un catalogo iniziale **curato a mano** da fonti con licenza verificata (OpenGameArt: asset CC0 e CC-BY della collezione "Commodore 64") | 🟡 | M | ≥ 30 asset esterni con licenza verificata e registrata; nessun asset `unknown` |
-| R3.4 | Sfoglia/cerca asset nello Studio: miniature, filtri (tipo, modalità colore, licenza), inserimento nel progetto con provenienza | 🟡 | M | Inserendo un asset, il manifest contiene fonte e licenza |
-| R3.5 | Generazione automatica di **`CREDITS.txt`** e controllo licenze in export (`LIC-001`..`LIC-003`) | 🔴 | S | Pulsante export `CREDITS.txt`, blocco su `unknown`/`restricted-terms` senza override e test automatici. **(Completato)** |
-| R3.6 | Import da editor esterni (Spritemate `.spm`, SpritePad `.spd`, CharPad): round-trip ASM/emulatore | 🟢 | M | Import Spritemate `.spm` e round-trip ACME implementati; SpritePad `.spd` e CharPad da completare |
-| R3.7 | Valutare e, se opportuno, aggiungere fonti ulteriori (itch.io, CSDb, HVSC) **solo dopo** verifica caso per caso delle condizioni d'uso | 🟢 | M | Nota per fonte: licenza, ridistribuibilità, decisione |
-| R3.8 | Catalogo audio: preset SFX e brevi sequenze musicali originali/CC0 | 🟢 | M | ≥ 20 preset con anteprima |
-| R3.9 | Formato interno **`C64Asset`** (IR) e migrazione degli editor Sprite/Charset/Screen/Level a leggerlo/scriverlo (`GFX-UI-04`, `GFX-NFR-06`) | 🔴 | L | Modulo `c64AssetIR.ts` e SpriteStudio/Charset pronti; migrazione completa Screen/Level editor da completare |
-| R3.10 | Correggere `pngToC64.ts` (limiti L1–L9 della spec): fit/ritaglio, nero reale valido, Lab percettivo, palette selezionabili e **MCOL0/MCOL1 comuni all'insieme di sprite** | 🔴 | L | Tutti i limiti L1–L7 & L9 corretti nel convertitore puro e verificati con test di regressione Vitest. **(Completato)** |
-| R3.11 | Tileset e screen da immagine con deduplica (hires 8×8 e multicolore 4×8), limite 256 char con errore `CHR-002` | 🟡 | L | Conversione immagine in tileset deduplicato + `screenMap` + `colorMap` con blocco > 256 char testata. **(Completato)** |
-| R3.12 | CLI `c64forge asset …` e strumenti `asset.*` per agenti (MCP); fetch da URL con protezioni SSRF (`GFX-SRC-05`) | 🟡 | L | Pipeline asset esposta da CLI Node e strumenti MCP con controlli di sicurezza su URL |
+| R3.1 | Schema `assets/catalog.json` (`schemas/c64-asset-catalog.schema.json`) con **licenza come enum chiuso**, attribuzione, tag, anteprima, hash SHA-256 | 🔴 | S | Schema e catalogo `assets/catalog.json` validati in test; `unknown` bloccato in export pubblico. **(Completato)** |
+| R3.2 | Pipeline d'importazione e **Dialogo Importazione**: anteprima originale vs C64 con **mappa degli errori**, opzioni fit/resample/palette/alpha/colore trasparente, **dithering 2×2**, auto-fix e export `.bin`/IR | 🔴 | L | Dialogo `AssetImportModal` in Sprite Studio, dithering Bayer 2×2, mappa errori e golden tests superati. **(Completato)** |
+| R3.3 | Popolare un catalogo iniziale **curato a mano** da fonti con licenza verificata (OpenGameArt: asset CC0 e CC-BY della collezione "Commodore 64") | 🟡 | M | ≥ 30 asset esterni verificati a mano in `assets/catalog.json`; nessun asset `unknown` |
+| R3.4 | **Asset Browser** nello Studio: miniature/metadati, filtri (tipo, modalità colore, licenza, ricerca), badge licenza e inserimento diretto in `manifest.assets[]` con provenienza | 🟡 | M | `AssetBrowserModal` nel Workspace con filtri, badge licenza e inserimento nel manifest con provenienza. **(Completato)** |
+| R3.5 | Generazione automatica di **`CREDITS.txt`** e blocco/avviso licenze in export (`LIC-001`..`LIC-003`) | 🔴 | S | Pulsante `CREDITS.txt`, blocco su `unknown`/`restricted-terms` senza override e test automatici. **(Completato)** |
+| R3.6 | Import/export formati editor esterni: P1 Spritemate `.spm` (round-trip) + SpritePad `.spd`/`.spr`; P2 Tiled JSON, charset/screen binari grezzi (`2048B`, `1000+1000B`), Koala bitmap; P3 CharPad `.ctm`, VICE `.vsf` | 🟢 | L | `.spm` round-trip, Tiled JSON e raw charset 2048B implementati e testati; `.spd`, Koala, `.ctm` e `.vsf` da completare |
+| R3.7 | Fonti online, fetch sicuro da URL (solo `https`, allow-list domini, limiti dimensione/timeout, anti-SSRF, verifica MIME) e valutazione scritta (C64GFX, itch.io, CSDb, Lemon64, Style64, HVSC) | 🟢 | M | Conferma esplicita licenza su URL, controlli SSRF superati e nota di valutazione scritta per ciascuna fonte |
+| R3.8 | Catalogo audio: preset SFX e brevi sequenze musicali originali/CC0 | 🟢 | M | ≥ 20 preset con anteprima in SID Studio |
+| R3.9 | Formato interno **`C64Asset` (`c64asset/1`)** e migrazione completa dei 4 editor (Sprite, Charset, Screen, Level) + validazione progetto (`SPR-003`, `MEM-001`) + export non distruttivo `*_sprites.asm` | 🔴 | L | IR `c64asset/1`, export JSON IR nei 4 editor, export `.bin`/`.spm` e check progetto attivi; apertura/salvataggio bidirezionale completo Screen/Level in IR da completare |
+| R3.10 | Correggere `pngToC64.ts` (limiti L1–L9): fit/ritaglio (`pixel-exact`/`contain`/`cover`/`stretch`), **nero reale valido**, Lab percettivo, palette selezionabili (`studio`/`pepto`/`vice`) e **`MCOL0`/`MCOL1` comuni all'insieme di sprite** | 🔴 | L | Convertitore puro senza DOM (`c64AssetIR.ts`), nero preservato e MCOL condivisi verificati in Vitest. **(Completato)** |
+| R3.11 | **Tileset e screen da immagine** (hires `8×8` / multicolor `4×8`) con deduplica, specchiature opzionali, limite `256` char (`CHR-002`) + modalità **batch** multi-PNG e property test su input malformati (`≤ 4096×4096`) | 🟡 | L | Tileset deduplicato + `screenMap` + `colorMap` + blocco `CHR-002` + limiti sicurezza input verificati in Vitest; batch UI cartella da completare |
+| R3.12 | CLI `c64forge asset import|validate|export|search|credits` e strumenti MCP (`asset.search`, `asset.fetch`, `asset.convert`, `asset.validate`, `asset.credits`) con conferma utente obbligatoria | 🟡 | L | Pipeline esposta in Node/MCP senza DOM e test di sicurezza su path/URL/PNG corrotti |
 
 ---
 
@@ -226,7 +233,7 @@ R1.4 + R1.5 ─► R2.x (wizard v2)        R1.2 + R1.5 ─► R3.x (asset)      
 |---|---|
 | Manifest troppo rigido per giochi non previsti | Hook `@custom` (R1.8) + estensione graduale del registro (R1.4) |
 | Qualità variabile dell'AI | Golden prompt (R4.5) come misura oggettiva; niente promesse oltre ciò che si misura |
-| Licenze degli asset | R3.1 + R3.5; indice curato, non scraping |
+| Licenze degli asset | R3.1 + R3.5 + enum chiuso; indice curato `assets/catalog.json`, non scraping |
 | Divergenza assembler browser / ACME | R0.5 in CI |
 | Troppe famiglie contemporaneamente | Una alla volta, con criterio di chiusura (Fase 6) |
 | Dipendenza da servizi LLM | Provider intercambiabili (R4.1), modalità manuale sempre funzionante |
@@ -234,6 +241,8 @@ R1.4 + R1.5 ─► R2.x (wizard v2)        R1.2 + R1.5 ─► R3.x (asset)      
 ## Decisioni aperte
 
 1. **Engine API / jump table (R0.1):** implementata e compilabile via `!ifdef ENGINE_USE_API_TABLE`; da valutare se mantenerla come default opzionale o obbligatoria per moduli esterni.
-2. **Linguaggio degli strumenti headless (R1.1):** TS/Node (riuso del codegen esistente) — scelta consigliata — oppure riscrittura in Python accanto ad AgentMesh?
-3. **Dove vivono le chiavi API** in uso personale vs. servizio pubblico (R4.1/R5.x).
-4. **Soglia di successo AI** (Fase 4): da fissare dopo la prima esecuzione dei golden prompt.
+2. **Linguaggio degli strumenti headless (R1.1):** TS/Node (riuso del codegen esistente e di `c64AssetIR.ts`) — scelta consigliata — oppure riscrittura in Python accanto ad AgentMesh?
+3. **Palette C64 predefinita e soglia auto-fix asset (R3.2/R3.10):** calibrare la soglia massima di errore percettivo Lab su immagini reali e scegliere palette default tra `studio`, `pepto` e `vice`.
+4. **Hosting del catalogo `assets/catalog.json` e policy `restricted-terms` (R3.1/R3.7):** mantenere nel repo versionato o su servizio esterno; bloccare sempre `restricted-terms` in export pubblico o consentire override firmato.
+5. **Dove vivono le chiavi API** in uso personale vs. servizio pubblico (R4.1/R5.x).
+6. **Soglia di successo AI** (Fase 4): da fissare dopo la prima esecuzione dei golden prompt.

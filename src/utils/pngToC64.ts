@@ -1,6 +1,7 @@
 import {
   C64Asset,
   C64AssetMode,
+  C64DitherMode,
   C64FitMode,
   C64PaletteId,
   C64ResampleMode,
@@ -23,12 +24,15 @@ export interface PngSpriteConversionResult {
   mcol1: number;
   distinctColors: number;
   errorPixels: number;
+  errorMask: boolean[][];
+  sampledBuffer: RgbaBuffer;
   warning: string | null;
 }
 
 export interface PngSpriteOptions {
   fit?: C64FitMode;
   resample?: C64ResampleMode;
+  dither?: C64DitherMode;
   palette?: C64PaletteId;
   alphaThreshold?: number;
   transparentColorHex?: string;
@@ -85,6 +89,7 @@ export async function convertPngToC64Sprite(
     mode,
     fit: options.fit,
     resample: options.resample,
+    dither: options.dither,
     palette: options.palette,
     alphaThreshold: options.alphaThreshold,
     transparentColorHex: options.transparentColorHex,
@@ -101,6 +106,8 @@ export async function convertPngToC64Sprite(
     mcol1: res.mcol1,
     distinctColors: res.distinctColors,
     errorPixels: res.errorPixels,
+    errorMask: res.errorMask,
+    sampledBuffer: res.sampledBuffer,
     warning: res.warning,
   };
 }

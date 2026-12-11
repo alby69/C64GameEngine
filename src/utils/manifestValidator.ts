@@ -203,7 +203,7 @@ export function validateManifest(
     }
   }
 
-  // Controllo licenze asset secondo SPEC_ASSET_GRAFICI.md (LIC-001..LIC-003)
+  // Controllo licenze asset secondo ROADMAP.md (LIC-001..LIC-003)
   // In locale le licenze unknown/restricted generano avviso, mentre canExportPublic le blocca per l'export pubblico
   const licenseCheck = checkExportLicenses(manifest.assets ?? []);
   for (const licIssue of licenseCheck.issues) {
@@ -212,6 +212,16 @@ export function validateManifest(
       severity: licIssue.severity === 'error' ? 'warning' : licIssue.severity,
       field: 'assets',
       message: `${licIssue.message} ${licIssue.suggestion}`,
+    });
+  }
+
+  const spriteAssetsCount = (manifest.assets ?? []).filter((a) => a.kind === 'sprite').length;
+  if (spriteAssetsCount > 24) {
+    issues.push({
+      code: 'SPRITE_ASSETS_OVERFLOW',
+      severity: 'error',
+      field: 'assets',
+      message: `Numero di sprite asset registrati (${spriteAssetsCount}) superiore al massimo del multiplexer (24). Riduci gli sprite asset o raggruppali.`,
     });
   }
 

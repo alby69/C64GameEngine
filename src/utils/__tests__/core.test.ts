@@ -532,5 +532,67 @@ describe('Graphic Asset Pipeline IR, Conversion, Deduplication & Licenses (R3.1,
     expect(credits).toContain('Hero Sprite [a3]');
     expect(credits).toContain('PixelArtist');
   });
+
+  it('supports Bayer 2x2 dithering, errorMask, 64B binary export, .spm round-trip export, raw 2048B charset and Tiled JSON (R3.2, R3.6)', async () => {
+    const {
+      exportC64SpriteToBinary,
+      exportC64SpriteToSpritemateJson,
+      importRawCharsetBinary,
+      importTiledMapJson,
+    } = await import('../c64AssetIR');
+
+    // Ordered 2x2 dithering + errorMask + sampledBuffer
+    const grad = makeRgba(24, 21, (x) => [x * 10, x * 10, x * 10, 255]);
+    const res = convertRgbaToC64Sprite(grad, { mode: 'multicolor', dither: 'ordered', fit: 'pixel-exact' });
+    expect(res.sampledBuffer.width).toBe(12);
+    expect(res.errorMask.length).toBe(21);
+    expect(res.errorMask[0].length).toBe(12);
+
+    // 64-byte binary + 66-byte PRG load header
+    const bin64 = exportC64SpriteToBinary(res.asset, false);
+    const bin66 = exportC64SpriteToBinary(res.asset, true, 0x2000);
+    expect(bin64.length).toBe(64);
+    expect(bin66.length).toBe(66);
+    expect(bin66[0]).toBe(0x00);
+    expect(bin66[1]).toBe(0x20);
+
+    // Spritemate .spm export round-trip
+    const spmOut = exportC64SpriteToSpritemateJson([res.asset]);
+    const reparsed = parseSpritemateJson(spmOut);
+    expect(reparsed.length).toBe(1);
+    expect(reparsed[0].mode).toBe('multicolor');
+    expect(reparsed[0].frames?.[0].rows).toEqual(res.pixels);
+
+    // Raw 2048-byte charset binary import
+    const rawChr = new Uint8Array(2048);
+    rawChr[0] = 0xff;
+    rawChr[8] = 0xaa;
+    const chrAsset = importRawCharsetBinary(rawChr, { id: 'raw_test' });
+    expect(chrAsset.tiles?.length).toBe(256);
+    expect(chrAsset.tiles?.[0].pixels[0]).toEqual([1, 1, 1, 1, 1, 1, 1, 1]);
+    expect(chrAsset.tiles?.[1].pixels[0]).toEqual([1, 0, 1, 0, 1, 0, 1, 0]);
+
+    // Tiled JSON map import & MAP-001 overflow check
+    const tiledValid = JSON.stringify({
+      width: 2,
+      height: 2,
+      layers: [{ type: 'tilelayer', width: 2, height: 2, data: [1, 2, 1, 3] }],
+    });
+    const mapAsset = importTiledMapJson(tiledValid);
+    expect(mapAsset.screenMap).toEqual([
+      [0, 1],
+      [0, 2],
+    ]);
+    expect(mapAsset.constraints.status).toBe('ok');
+
+    const tiledBad = JSON.stringify({
+      width: 2,
+      height: 1,
+      layers: [{ type: 'tilelayer', width: 2, height: 1, data: [1, 300] }],
+    });
+    const badMap = importTiledMapJson(tiledBad);
+    expect(badMap.constraints.issues.some((i) => i.code === 'MAP-001')).toBe(true);
+  });
 });
+
 

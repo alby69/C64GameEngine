@@ -7,6 +7,7 @@ export type C64AssetKind = 'sprite' | 'charset' | 'tilemap' | 'screen' | 'bitmap
 export type C64AssetMode = 'hires' | 'multicolor';
 export type C64FitMode = 'pixel-exact' | 'contain' | 'cover' | 'stretch';
 export type C64ResampleMode = 'nearest' | 'area-average';
+export type C64DitherMode = 'none' | 'ordered';
 
 export type C64LicenseClass =
   | 'free-reuse'
@@ -261,6 +262,7 @@ export interface SpriteConvertOptions {
   mode: C64AssetMode;
   fit?: C64FitMode;
   resample?: C64ResampleMode;
+  dither?: C64DitherMode;
   palette?: C64PaletteId;
   alphaThreshold?: number;
   transparentColorHex?: string; // Opzionale per immagini prive di canale alpha
@@ -280,6 +282,8 @@ export interface SpriteConvertOutput {
   distinctColors: number;
   errorPixels: number;
   totalError: number;
+  errorMask: boolean[][]; // 21x24 o 21x12: pixel modificati rispetto all'originale campionato (GFX-CNV-11)
+  sampledBuffer: RgbaBuffer; // Originale campionato alle dimensioni target per confronto affiancato
   warning: string | null;
 }
 
@@ -519,6 +523,12 @@ export function convertRgbaToC64Sprite(
     });
   }
 
+  const dither = options.dither ?? 'none';
+  const BAYER_2X2 = [
+    [-20, 20],
+    [10, -10],
+  ];
+
   for (let y = 0; y < dstH; y++) {
     const labRow: (LabColor | null)[] = [];
     const idRow: number[] = [];
@@ -533,8 +543,12 @@ export function convertRgbaToC64Sprite(
         idRow.push(-1);
         continue;
       }
-      labRow.push(rgbToLab(r, g, b));
-      const { colorId } = nearestC64ColorLab(r, g, b, palette);
+      const dBias = dither === 'ordered' ? BAYER_2X2[y & 1][x & 1] : 0;
+      const dr = Math.min(255, Math.max(0, r + dBias));
+      const dg = Math.min(255, Math.max(0, g + dBias));
+      const db = Math.min(255, Math.max(0, b + dBias));
+      labRow.push(rgbToLab(dr, dg, db));
+      const { colorId } = nearestC64ColorLab(dr, dg, db, palette);
       idRow.push(colorId);
       counts.set(colorId, (counts.get(colorId) ?? 0) + 1);
     }
@@ -548,13 +562,19 @@ export function convertRgbaToC64Sprite(
   if (mode === 'hires') {
     const primaryColor = ranked[0]?.[0] ?? 1;
     const pixels = rawC64Ids.map((row) => row.map((id) => (id >= 0 ? 1 : 0)));
+    const errorMask: boolean[][] = Array.from({ length: dstH }, () =>
+      Array.from({ length: dstW }, () => false)
+    );
     let errorPixels = 0;
     let totalError = 0;
     for (let y = 0; y < dstH; y++) {
       for (let x = 0; x < dstW; x++) {
         const pxLab = opaqueLabGrid[y][x];
         if (!pxLab) continue;
-        if (rawC64Ids[y][x] !== primaryColor) errorPixels++;
+        if (rawC64Ids[y][x] !== primaryColor) {
+          errorPixels++;
+          errorMask[y][x] = true;
+        }
         totalError += labDistanceSq(pxLab, labs[primaryColor]);
       }
     }
@@ -594,6 +614,8 @@ export function convertRgbaToC64Sprite(
       distinctColors,
       errorPixels,
       totalError,
+      errorMask,
+      sampledBuffer: sampled,
       warning: issues[0]?.message ?? null,
     };
   }
@@ -677,12 +699,15 @@ export function convertRgbaToC64Sprite(
   let errorPixels = 0;
   let totalError = 0;
   const pixels: number[][] = [];
+  const errorMask: boolean[][] = [];
   for (let y = 0; y < dstH; y++) {
     const row: number[] = [];
+    const errRow: boolean[] = [];
     for (let x = 0; x < dstW; x++) {
       const pxLab = opaqueLabGrid[y][x];
       if (!pxLab) {
         row.push(0);
+        errRow.push(false);
         continue;
       }
       const dMc0 = labDistanceSq(pxLab, labs[bestMc0]); // bit-pair 01 -> 1
@@ -702,11 +727,14 @@ export function convertRgbaToC64Sprite(
         pair = 3;
         chosenColor = bestMc1;
       }
-      if (rawC64Ids[y][x] !== chosenColor) errorPixels++;
+      const changed = rawC64Ids[y][x] !== chosenColor;
+      if (changed) errorPixels++;
+      errRow.push(changed);
       totalError += minD;
       row.push(pair);
     }
     pixels.push(row);
+    errorMask.push(errRow);
   }
 
   if (distinctColors > 3) {
@@ -747,6 +775,8 @@ export function convertRgbaToC64Sprite(
     distinctColors,
     errorPixels,
     totalError,
+    errorMask,
+    sampledBuffer: sampled,
     warning: issues[0]?.message ?? null,
   };
 }
@@ -1320,3 +1350,219 @@ export function generateCreditsText(
   lines.push('');
   return lines.join('\n');
 }
+
+/**
+ * Esporta uno sprite C64Asset in blocco binario da 64 byte (opzionalmente con header PRG) (GFX-EXP-02).
+ */
+export function exportC64SpriteToBinary(
+  asset: C64Asset,
+  includeLoadHeader = false,
+  loadAddress = 0x2000
+): Uint8Array {
+  const frame = asset.frames?.[0];
+  if (!frame) {
+    throw new Error(`Asset "${asset.id}" privo di frame sprite da esportare in binario.`);
+  }
+  const body = new Uint8Array(64);
+  const isMc = asset.mode === 'multicolor';
+  let offset = 0;
+  for (let y = 0; y < 21; y++) {
+    const row = frame.rows[y] ?? [];
+    if (!isMc) {
+      for (let b = 0; b < 3; b++) {
+        let val = 0;
+        for (let bit = 0; bit < 8; bit++) {
+          if (row[b * 8 + bit]) val |= 1 << (7 - bit);
+        }
+        body[offset++] = val;
+      }
+    } else {
+      for (let b = 0; b < 3; b++) {
+        let val = 0;
+        for (let p = 0; p < 4; p++) {
+          const pair = (row[b * 4 + p] ?? 0) & 0x03;
+          val |= pair << (6 - p * 2);
+        }
+        body[offset++] = val;
+      }
+    }
+  }
+  body[63] = isMc ? (asset.colors.own & 0x0f) | 0x80 : asset.colors.own & 0x0f;
+
+  if (!includeLoadHeader) return body;
+  const out = new Uint8Array(66);
+  out[0] = loadAddress & 0xff;
+  out[1] = (loadAddress >> 8) & 0xff;
+  out.set(body, 2);
+  return out;
+}
+
+/**
+ * Esporta uno o piu sprite C64Asset nel formato nativo JSON Spritemate (.spm) (GFX-EXP-06).
+ */
+export function exportC64SpriteToSpritemateJson(assets: C64Asset[]): string {
+  const firstMc = assets.find((a) => a.mode === 'multicolor');
+  const mcol0 = firstMc?.colors.shared?.[0] ?? 15;
+  const mcol1 = firstMc?.colors.shared?.[1] ?? 2;
+
+  const spm = {
+    colors: {
+      '0': 0,
+      '1': mcol0,
+      '3': mcol1,
+    },
+    sprites: assets.map((a) => {
+      const rows = a.frames?.[0]?.rows ?? [];
+      const isMc = a.mode === 'multicolor';
+      const pixels = Array.from({ length: 21 }, (_, y) => {
+        const srcRow = rows[y] ?? [];
+        if (!isMc) {
+          return Array.from({ length: 24 }, (__, x) => (srcRow[x] ? 1 : 0));
+        }
+        return Array.from({ length: 24 }, (__, x) => srcRow[Math.floor(x / 2)] ?? 0);
+      });
+      return {
+        name: a.id,
+        color: a.colors.own & 0x0f,
+        multicolor: isMc,
+        pixels,
+      };
+    }),
+  };
+
+  return JSON.stringify(spm, null, 2);
+}
+
+/**
+ * Importa un charset binario grezzo C64 (2048 byte = 256 caratteri 8x8) in IR C64Asset (GFX-IMP-05).
+ */
+export function importRawCharsetBinary(
+  bytes: Uint8Array,
+  options: { id?: string; mode?: C64AssetMode; cellColor?: number; bgColor?: number } = {}
+): C64Asset {
+  if (bytes.length < 8 || bytes.length > 2050) {
+    throw new Error(`Dimensione charset binario non valida (${bytes.length} byte; attesi max 2048 + 2 header).`);
+  }
+  const hasPrgHeader = bytes.length === 2050;
+  const payload = hasPrgHeader ? bytes.subarray(2) : bytes;
+  const charCount = Math.min(256, Math.floor(payload.length / 8));
+  const mode = options.mode ?? 'hires';
+  const cellColor = options.cellColor ?? 1;
+
+  const tiles: C64AssetTile[] = [];
+  for (let i = 0; i < charCount; i++) {
+    const pixels: number[][] = [];
+    for (let r = 0; r < 8; r++) {
+      const byteVal = payload[i * 8 + r];
+      if (mode === 'hires') {
+        pixels.push(
+          Array.from({ length: 8 }, (_, bit) => ((byteVal >> (7 - bit)) & 1 ? 1 : 0))
+        );
+      } else {
+        pixels.push(
+          Array.from({ length: 4 }, (_, p) => (byteVal >> (6 - p * 2)) & 0x03)
+        );
+      }
+    }
+    tiles.push({ id: i, pixels, cellColor });
+  }
+
+  return {
+    schema: 'c64asset/1',
+    id: options.id ?? 'charset_bin',
+    kind: 'charset',
+    mode,
+    size: { w: mode === 'multicolor' ? 4 : 8, h: 8, frames: charCount },
+    colors: { palette: 'studio', own: options.bgColor ?? 0 },
+    tiles,
+    provenance: buildDefaultProvenance('raw-charset-bin', options, {
+      id: 'own',
+      class: 'own',
+      attributionRequired: false,
+    }),
+    constraints: { status: 'ok', issues: [] },
+  };
+}
+
+/**
+ * Importa una tilemap JSON di Tiled nel formato IR C64Asset con controllo limite <= 256 tile (GFX-IMP-04).
+ */
+export function importTiledMapJson(rawJson: string, mapId = 'tiled_level'): C64Asset {
+  let doc: unknown;
+  try {
+    doc = JSON.parse(rawJson);
+  } catch {
+    throw new Error('File Tiled JSON non valido (JSON malformato).');
+  }
+  if (!doc || typeof doc !== 'object') {
+    throw new Error('Struttura Tiled JSON non valida.');
+  }
+  const tiled = doc as {
+    width?: number;
+    height?: number;
+    layers?: { type?: string; name?: string; width?: number; height?: number; data?: number[] }[];
+  };
+  const layer = (tiled.layers ?? []).find((l) => Array.isArray(l.data));
+  if (!layer || !Array.isArray(layer.data)) {
+    throw new Error('Nessun tile layer trovato nel file Tiled JSON.');
+  }
+  const width = Number(layer.width ?? tiled.width ?? 0);
+  const height = Number(layer.height ?? tiled.height ?? 0);
+  if (width <= 0 || height <= 0 || width > 256 || height > 256 || layer.data.length < width * height) {
+    throw new Error(`Dimensioni mappa Tiled non valide (${width}x${height}).`);
+  }
+
+  const issues: C64ConstraintIssue[] = [];
+  const screenMap: number[][] = [];
+  const uniqueTiles = new Set<number>();
+  let outOfRange = false;
+
+  for (let y = 0; y < height; y++) {
+    const row: number[] = [];
+    for (let x = 0; x < width; x++) {
+      const gid = Number(layer.data[y * width + x] ?? 0);
+      const tileId = gid > 0 ? gid - 1 : 0; // Tiled usa 0 = vuoto e 1-based GID
+      if (tileId < 0 || tileId > 255) outOfRange = true;
+      uniqueTiles.add(tileId);
+      row.push(tileId & 0xff);
+    }
+    screenMap.push(row);
+  }
+
+  if (outOfRange) {
+    issues.push({
+      code: 'MAP-001',
+      severity: 'error',
+      message: 'Uno o più indici tile Tiled superano il limite 0..255.',
+      suggestion: 'Riduci il tileset entro 256 tile prima di esportare per C64.',
+    });
+  }
+  if (uniqueTiles.size > 256) {
+    issues.push({
+      code: 'CHR-002',
+      severity: 'error',
+      message: `La mappa usa ${uniqueTiles.size} tile distinti (limite C64: 256).`,
+      suggestion: 'Deduplica o semplifica i tile utilizzati nella mappa Tiled.',
+    });
+  }
+
+  return {
+    schema: 'c64asset/1',
+    id: mapId,
+    kind: 'tilemap',
+    mode: 'hires',
+    size: { w: width, h: height },
+    colors: { palette: 'studio', own: 0 },
+    screenMap,
+    provenance: buildDefaultProvenance('tiled-json', { width, height, layer: layer.name }, {
+      id: 'own',
+      class: 'own',
+      attributionRequired: false,
+    }),
+    constraints: {
+      status: issues.some((i) => i.severity === 'error') ? 'error' : 'ok',
+      issues,
+    },
+  };
+}
+
