@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {
   assembleProject,
+  buildCrtCartridgeImage,
   buildD64DiskImage,
   C64Emulator,
   checkExportLicenses,
@@ -32,6 +33,7 @@ Comandi progetto:
   c64forge assemble <manifestOrGameDir> [-o <out.prg>]
   c64forge test <manifestOrPrg> [--frames 20]
   c64forge export-d64 <manifestOrGameDir> [-o <out.d64>]
+  c64forge export-crt <manifestOrGameDir> [-o <out.crt>]
 
 Comandi asset (IR c64asset/1 & catalogo):
   c64forge asset search [query] [--kind sprite|charset|tilemap|screen|bitmap] [--license free-reuse|attribution|own]
@@ -266,6 +268,33 @@ export async function runCli(argv = process.argv.slice(2)): Promise<number> {
     fs.mkdirSync(path.dirname(outPath), { recursive: true });
     fs.writeFileSync(outPath, d64);
     console.log(`Esportato disco D64: ${outPath} (${d64.length} byte)`);
+    return 0;
+  }
+
+  if (cmd === 'export-crt') {
+    const target = rest[0];
+    if (!target) {
+      console.error('Uso: c64forge export-crt <manifestOrGameDir> [-o <out.crt>]');
+      return 1;
+    }
+    const { project, manifest } = buildProjectFromInput(target);
+    if (manifest) {
+      const lic = checkExportLicenses(manifest.assets ?? []);
+      if (!lic.canExportPublic) {
+        console.error('Export pubblico bloccato da regole licenza (LIC-001/002):', lic.issues);
+        return 5;
+      }
+    }
+    const asm = assembleProject(project, engineFiles);
+    if (!asm.ok) {
+      console.error('Assemblaggio fallito:', asm.errors);
+      return 3;
+    }
+    const crt = buildCrtCartridgeImage(project.title, asm.prgBytes);
+    const outPath = resolveSafePath(getFlag(rest, '-o') ?? `${project.slug}.crt`);
+    fs.mkdirSync(path.dirname(outPath), { recursive: true });
+    fs.writeFileSync(outPath, crt);
+    console.log(`Esportata cartuccia CRT: ${outPath} (${crt.length} byte)`);
     return 0;
   }
 

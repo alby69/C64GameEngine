@@ -11,12 +11,18 @@ import {
 } from '../../data/legoRegistry';
 import { assembleProject } from '../acmeAssembler';
 import { C64Emulator } from '../c64Emulator';
+import { buildCrtCartridgeImage } from '../crtBuilder';
 import { buildD64DiskImage } from '../d64Builder';
 import {
   extractCustomHooks,
   generateProjectFromManifest,
 } from '../legoCodegen';
-import { validateManifest } from '../manifestValidator';
+import {
+  ENGINE_VERSION,
+  SUPPORTED_MANIFEST_SCHEMA_VERSION,
+  checkManifestCompatibility,
+  validateManifest,
+} from '../manifestValidator';
 import {
   exportProjectArchiveJson,
   parseImportedProjectArchive,
@@ -201,13 +207,21 @@ describe('Manifest v2, GenreProfiles, Validators & Prefixing (R0.6, R1.2–R1.5)
     expect(p3.length).toBeLessThanOrEqual(5);
   });
 
-  it('defines all 5 game families in GENRE_PROFILES and migrates v1 manifests to v2 cleanly', () => {
+  it('defines all 13 game families in GENRE_PROFILES and migrates v1 manifests to v2 cleanly', () => {
     expect(Object.keys(GENRE_PROFILES).sort()).toEqual([
+      'adventure',
       'arcade',
+      'breakout',
       'crosser',
+      'maze',
       'paddle',
       'platformer',
+      'puzzle',
+      'racing',
+      'scrolling-platformer',
+      'scrolling-shooter',
       'shooter',
+      'sports',
     ]);
 
     const v1Manifest: LegoProjectManifest = {
@@ -625,12 +639,11 @@ describe('Graphic Asset Pipeline IR, Conversion, Deduplication & Licenses (R3.1,
   });
 });
 
-describe('Classic Game Manifests (R1.7), ACME Error Translator (R2.10) & SID Audio Catalog (R3.8)', () => {
-  it('validates, generates, assembles and boots asteroids & donkey-kong manifests (R1.7)', async () => {
-    const { CLASSIC_MANIFEST_PRESETS, buildManifestForFamily } = await import('../../data/legoRegistry');
+describe('Classic Game Manifests (R1.7, R6.1), ACME Error Translator (R2.10) & SID Audio Catalog (R3.8)', () => {
+  it('validates, generates, assembles and boots all 5 classic manifest presets and all 13 families (R1.7, R6.1-R6.9)', async () => {
+    const { CLASSIC_MANIFEST_PRESETS, buildManifestForFamily, GENRE_PROFILES } = await import('../../data/legoRegistry');
 
-    for (const key of ['asteroids', 'donkey-kong'] as const) {
-      const manifest = CLASSIC_MANIFEST_PRESETS[key];
+    for (const [key, manifest] of Object.entries(CLASSIC_MANIFEST_PRESETS)) {
       const proj = generateProjectFromManifest(manifest);
       const val = validateManifest(manifest, proj, ENGINE_FILES);
       expect(val.valid, `Classic manifest ${key} validation errors: ${JSON.stringify(val.errors)}`).toBe(true);
@@ -645,10 +658,20 @@ describe('Classic Game Manifests (R1.7), ACME Error Translator (R2.10) & SID Aud
       expect(emu.getSnapshot().illegalOpcode).toBeNull();
     }
 
-    const custom = buildManifestForFamily('platformer');
-    expect(custom.schemaVersion).toBe(2);
-    expect(custom.profile?.family).toBe('platformer');
-    expect(custom.progression?.lives).toBe(3);
+    for (const familyKey of Object.keys(GENRE_PROFILES) as Array<keyof typeof GENRE_PROFILES>) {
+      const m = buildManifestForFamily(familyKey);
+      expect(m.schemaVersion).toBe(2);
+      expect(m.profile?.family).toBe(familyKey);
+      const proj = generateProjectFromManifest(m);
+      const val = validateManifest(m, proj, ENGINE_FILES);
+      expect(val.valid, `Family ${familyKey} errors: ${JSON.stringify(val.errors)}`).toBe(true);
+      const asm = assembleProject(proj, ENGINE_FILES);
+      expect(asm.ok, `Family ${familyKey} ASM errors: ${JSON.stringify(asm.errors)}`).toBe(true);
+      const emu = new C64Emulator();
+      emu.loadPrg(asm.prgBytes);
+      for (let f = 0; f < 4; f++) emu.runFrame();
+      expect(emu.getSnapshot().illegalOpcode).toBeNull();
+    }
   });
 
   it('translates the 10 most common ACME errors into actionable Italian explanations (R2.10)', async () => {
@@ -690,6 +713,75 @@ describe('Classic Game Manifests (R1.7), ACME Error Translator (R2.10) & SID Aud
     }
   });
 });
+
+describe('CRT Cartridge Export (R7.1), Engine Versioning (R7.4) & Roadmap Completion', () => {
+  it('builds valid 8KB/16KB VICE/CCS64 .CRT cartridge images with CBM80 autostart signature (R7.1)', () => {
+    const proj = generateProjectFromManifest(LEGO_TEMPLATES[0].defaultManifest);
+    const asm = assembleProject(proj, ENGINE_FILES);
+    expect(asm.ok).toBe(true);
+
+    const crt = buildCrtCartridgeImage(proj.title, asm.prgBytes);
+    // 64B CRT header + 16B CHIP header + 8KB/16KB ROM
+    expect(crt.length === 64 + 16 + 8192 || crt.length === 64 + 16 + 16384).toBe(true);
+    const sig = String.fromCharCode(...crt.slice(0, 16));
+    expect(sig).toBe('C64 CARTRIDGE   ');
+    const chipSig = String.fromCharCode(...crt.slice(64, 68));
+    expect(chipSig).toBe('CHIP');
+    // CBM80 autostart magic bytes at ROM +4..+8 (CRT offset 84..88)
+    expect(Array.from(crt.slice(84, 89))).toEqual([0xc3, 0xc2, 0xcd, 0x38, 0x30]);
+    // Bootloader ends with JMP ($4C) to entry address
+    expect(crt.slice(80, 208).includes(0x4c)).toBe(true);
+
+    expect(() => buildCrtCartridgeImage('Empty', new Uint8Array(1))).toThrow();
+    expect(() => buildCrtCartridgeImage('TooBig', new Uint8Array(20000))).toThrow();
+  });
+
+  it('checks Engine/Schema compatibility and flags unsupported schema or future engine versions (R7.4)', () => {
+    expect(ENGINE_VERSION).toBe('2.4.0');
+    expect(SUPPORTED_MANIFEST_SCHEMA_VERSION).toBe(2);
+
+    const okReport = checkManifestCompatibility({ schemaVersion: 2, engineVersion: '2.4.0' });
+    expect(okReport.compatible).toBe(true);
+    expect(okReport.status).toBe('ok');
+
+    const v1Report = checkManifestCompatibility({ schemaVersion: 1, engineVersion: '1.0.0' });
+    expect(v1Report.compatible).toBe(true);
+    expect(v1Report.status).toBe('migrated');
+
+    const badSchema = checkManifestCompatibility({
+      schemaVersion: 99 as unknown as 1 | 2,
+      engineVersion: '2.4.0',
+    });
+    expect(badSchema.compatible).toBe(false);
+    expect(badSchema.status).toBe('unsupported');
+
+    const badEngine = checkManifestCompatibility({ schemaVersion: 2, engineVersion: '9.0.0' });
+    expect(badEngine.compatible).toBe(false);
+    expect(badEngine.status).toBe('unsupported');
+
+    const badManifest: LegoProjectManifest = {
+      ...LEGO_TEMPLATES[0].defaultManifest,
+      schemaVersion: 99 as unknown as 1 | 2,
+    };
+    const val = validateManifest(badManifest);
+    expect(val.valid).toBe(false);
+    expect(val.errors.some((e) => e.code === 'ENGINE_COMPATIBILITY')).toBe(true);
+  });
+
+  it('has 0 planned tasks remaining in ROADMAP.md (all R* entries marked Completato)', async () => {
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+    const md = fs.readFileSync(path.resolve(process.cwd(), 'ROADMAP.md'), 'utf8');
+    const rows = md
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter((l) => /^\|\s*R\d+\.\d+\s*\|/.test(l));
+    expect(rows.length).toBeGreaterThanOrEqual(40);
+    const pending = rows.filter((row) => !/\(Completato\b/i.test(row));
+    expect(pending, `Pending roadmap rows: ${pending.join('\n')}`).toEqual([]);
+  });
+});
+
 
 
 

@@ -23,12 +23,14 @@ import {
 } from '../utils/charsetData';
 import { downloadTextFile } from '../utils/c64Utils';
 import { downloadBinaryFile } from '../utils/acmeAssembler';
-import { convertPngToC64CharTile } from '../utils/pngToC64';
+import { convertPngToC64CharTile, decodeImageFileToRgba } from '../utils/pngToC64';
 import {
   C64Asset,
+  TilesetConvertOutput,
   exportC64CharsetToBinary,
   importRawCharsetBinary,
 } from '../utils/c64AssetIR';
+import { BatchAssetImportModal, BatchPngItem } from './BatchAssetImportModal';
 
 interface CharsetEditorViewProps {
   charset: CharTile[];
@@ -65,6 +67,7 @@ export const CharsetEditorView: React.FC<CharsetEditorViewProps> = ({
   const [copied, setCopied] = useState(false);
   const [savedNotice, setSavedNotice] = useState(false);
   const [pngWarning, setPngWarning] = useState<string | null>(null);
+  const [pendingTilesetBatch, setPendingTilesetBatch] = useState<BatchPngItem[] | null>(null);
 
   const handleImportCharPng = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -77,6 +80,46 @@ export const CharsetEditorView: React.FC<CharsetEditorViewProps> = ({
     } catch {
       setPngWarning('Impossibile leggere il file PNG per il carattere 8x8.');
     }
+  };
+
+  const handleOpenTilesetBatchPng = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const rgba = await decodeImageFileToRgba(file);
+      const id = file.name.replace(/\.[^.]+$/, '').replace(/[^a-z0-9_]+/gi, '_').toLowerCase() || 'tileset';
+      setPendingTilesetBatch([{ id, fileName: file.name, rgba }]);
+    } catch (err) {
+      setPngWarning(err instanceof Error ? err.message : 'Impossibile leggere il file PNG del tileset.');
+    }
+  };
+
+  const handleApplyTilesetOutput = (out: TilesetConvertOutput) => {
+    const existingIds = new Set(charset.map((c) => c.id));
+    let importedCount = 0;
+    for (const tile of out.tiles) {
+      const targetId = (0x60 + tile.id) & 0xff;
+      const pixels = tile.pixels.map((row) =>
+        out.asset.mode === 'multicolor' && row.length === 4
+          ? row.flatMap((pair) => [(pair >> 1) & 1, pair & 1])
+          : row.slice(0, 8).map((v) => (v ? 1 : 0))
+      );
+      while (pixels.length < 8) pixels.push(Array(8).fill(0));
+      if (existingIds.has(targetId)) {
+        onUpdateChar(targetId, pixels);
+      } else {
+        onAddChar({
+          id: targetId,
+          label: `Tile $${targetId.toString(16).toUpperCase().padStart(2, '0')}`,
+          category: 'grafica',
+          pixels,
+        });
+      }
+      importedCount++;
+    }
+    setPendingTilesetBatch(null);
+    setPngWarning(`Importati ${importedCount} tile unici (${out.cellCols}×${out.cellRows} griglia, deduplica attiva).`);
   };
 
   const applyImportedCharsetAsset = (asset: C64Asset) => {
@@ -416,6 +459,16 @@ ${activeProject.prefix}_custom_tiles:
               type="file"
               accept="image/png,image/*"
               onChange={handleImportCharPng}
+              className="hidden"
+            />
+          </label>
+          <label className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#2a3347] bg-[#161b26] text-xs font-medium text-[#79c0ff] hover:border-[#4f6df5] cursor-pointer transition-colors whitespace-nowrap shrink-0">
+            <Upload className="w-3.5 h-3.5" />
+            Tileset PNG (Batch)
+            <input
+              type="file"
+              accept="image/png,image/*"
+              onChange={handleOpenTilesetBatchPng}
               className="hidden"
             />
           </label>
@@ -918,6 +971,16 @@ ${activeProject.prefix}_custom_tiles:
           </pre>
         </aside>
       </div>
+
+      {pendingTilesetBatch && (
+        <BatchAssetImportModal
+          items={pendingTilesetBatch}
+          initialTab="tileset"
+          initialMode={multicolorMode ? 'multicolor' : 'hires'}
+          onApplyTileset={handleApplyTilesetOutput}
+          onClose={() => setPendingTilesetBatch(null)}
+        />
+      )}
     </div>
   );
 };

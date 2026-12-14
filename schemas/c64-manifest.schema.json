@@ -8,20 +8,49 @@
       "type": "integer",
       "enum": [1, 2]
     },
+    "engineVersion": { "type": "string" },
     "projectName": { "type": "string", "minLength": 1 },
     "slug": { "type": "string", "pattern": "^[a-z0-9-]+$" },
     "prefix": { "type": "string", "minLength": 2, "maxLength": 5, "pattern": "^[a-z0-9]+$" },
     "description": { "type": "string" },
     "templateId": {
       "type": "string",
-      "enum": ["space-shooter", "platformer-25m", "river-crosser", "pong-arena", "minimal-arcade"]
+      "enum": [
+        "space-shooter",
+        "platformer-25m",
+        "river-crosser",
+        "pong-arena",
+        "minimal-arcade",
+        "brick-breaker",
+        "puzzle-blocks",
+        "scrolling-shooter",
+        "maze-collector",
+        "scrolling-platformer",
+        "top-down-racing",
+        "top-down-adventure",
+        "sports-combat"
+      ]
     },
     "profile": {
       "type": "object",
       "properties": {
         "family": {
           "type": "string",
-          "enum": ["shooter", "platformer", "crosser", "paddle", "arcade"]
+          "enum": [
+            "shooter",
+            "platformer",
+            "crosser",
+            "paddle",
+            "arcade",
+            "breakout",
+            "puzzle",
+            "scrolling-shooter",
+            "maze",
+            "scrolling-platformer",
+            "racing",
+            "adventure",
+            "sports"
+          ]
         },
         "subtype": { "type": "string" },
         "scroll": {

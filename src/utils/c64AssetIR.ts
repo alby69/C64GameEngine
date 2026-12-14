@@ -1691,4 +1691,177 @@ export function exportC64AssetToAcmeAsm(asset: C64Asset, prefix = 'asset'): stri
   return `; Asset IR ${asset.id} senza dati esportabili.\n`;
 }
 
+/**
+ * Importa sprite binari grezzi / SpritePad (.spr / .spd header opzionale) a blocchi da 64 byte (R3.6).
+ */
+export function importSpritePadBinary(
+  bytes: Uint8Array,
+  options: { id?: string; mode?: C64AssetMode; sharedColors?: [number, number] } = {}
+): C64Asset[] {
+  let payload = bytes;
+  let globalBg = 0;
+  let mcol0 = options.sharedColors?.[0] ?? 15;
+  let mcol1 = options.sharedColors?.[1] ?? 2;
 
+  // Rilevamento header SpritePad v1 ("SPD" + 3 byte colori)
+  if (bytes.length >= 70 && bytes[0] === 0x53 && bytes[1] === 0x50 && bytes[2] === 0x44) {
+    globalBg = bytes[3] & 0x0f;
+    mcol0 = bytes[4] & 0x0f;
+    mcol1 = bytes[5] & 0x0f;
+    payload = bytes.subarray(6);
+  } else if (bytes.length >= 66 && bytes.length % 64 === 2) {
+    // PRG load address (2 byte)
+    payload = bytes.subarray(2);
+  }
+
+  const count = Math.floor(payload.length / 64);
+  if (count === 0) {
+    throw new Error(`File SpritePad/SPR troppo corto (${bytes.length} byte; attesi multipli di 64B).`);
+  }
+
+  const assets: C64Asset[] = [];
+  for (let s = 0; s < count; s++) {
+    const base = s * 64;
+    const attr = payload[base + 63];
+    const isMc = options.mode ? options.mode === 'multicolor' : (attr & 0x80) !== 0;
+    const ownColor = attr & 0x0f || 1;
+    const rows: number[][] = [];
+
+    for (let y = 0; y < 21; y++) {
+      const b0 = payload[base + y * 3];
+      const b1 = payload[base + y * 3 + 1];
+      const b2 = payload[base + y * 3 + 2];
+      const combined = (b0 << 16) | (b1 << 8) | b2;
+      if (isMc) {
+        const row: number[] = [];
+        for (let x = 0; x < 12; x++) {
+          row.push((combined >> (22 - x * 2)) & 0x03);
+        }
+        rows.push(row);
+      } else {
+        const row: number[] = [];
+        for (let x = 0; x < 24; x++) {
+          row.push((combined >> (23 - x)) & 1);
+        }
+        rows.push(row);
+      }
+    }
+
+    assets.push({
+      schema: 'c64asset/1',
+      id: `${options.id ?? 'spd'}_${s}`,
+      kind: 'sprite',
+      mode: isMc ? 'multicolor' : 'hires',
+      size: { w: isMc ? 12 : 24, h: 21, frames: 1 },
+      colors: {
+        palette: 'studio',
+        own: ownColor,
+        ...(isMc ? { shared: [mcol0, mcol1] as [number, number] } : {}),
+      },
+      frames: [{ rows }],
+      provenance: buildDefaultProvenance('spritepad-binary', { index: s }, {
+        id: 'own',
+        class: 'own',
+        attributionRequired: false,
+      }),
+      constraints: { status: 'ok', issues: [] },
+    });
+  }
+  return assets;
+}
+
+/**
+ * Importa immagine Koala Painter (.kla/.koa — 10003 byte standard: 2B addr + 8000 bitmap + 1000 screen + 1000 color + 1 bg) (R3.6).
+ */
+export function importKoalaBitmapBinary(bytes: Uint8Array, id = 'koala_bmp'): C64Asset {
+  if (bytes.length !== 10003 && bytes.length !== 10001) {
+    throw new Error(`Dimensione file Koala non valida (${bytes.length} B; attesi 10003 B con load address o 10001 B raw).`);
+  }
+  const off = bytes.length === 10003 ? 2 : 0;
+  const screenStart = off + 8000;
+  const colorStart = off + 9000;
+  const bgColor = bytes[off + 10000] & 0x0f;
+
+  const screenMap: number[][] = [];
+  const colorMap: number[][] = [];
+  for (let r = 0; r < 25; r++) {
+    const sRow: number[] = [];
+    const cRow: number[] = [];
+    for (let c = 0; c < 40; c++) {
+      const idx = r * 40 + c;
+      sRow.push(bytes[screenStart + idx]);
+      cRow.push(bytes[colorStart + idx] & 0x0f);
+    }
+    screenMap.push(sRow);
+    colorMap.push(cRow);
+  }
+
+  return {
+    schema: 'c64asset/1',
+    id,
+    kind: 'bitmap',
+    mode: 'multicolor',
+    size: { w: 160, h: 200 },
+    colors: { palette: 'studio', own: bgColor },
+    screenMap,
+    colorMap,
+    provenance: buildDefaultProvenance('koala-kla', { bytes: bytes.length }, {
+      id: 'own',
+      class: 'own',
+      attributionRequired: false,
+    }),
+    constraints: { status: 'ok', issues: [] },
+  };
+}
+
+/**
+ * Importa file progetto CharPad (.ctm v5+) estraendo il charset e gli attributi base (R3.6).
+ */
+export function importCharPadCtmBinary(bytes: Uint8Array, id = 'charpad_ctm'): C64Asset {
+  if (bytes.length < 24 || bytes[0] !== 0x43 || bytes[1] !== 0x54 || bytes[2] !== 0x4d) {
+    throw new Error('Intestazione CharPad .ctm non valida (atteso magic "CTM").');
+  }
+  const version = bytes[3];
+  if (version < 5) {
+    throw new Error(`Versione CharPad CTM v${version} non supportata (minimo v5).`);
+  }
+  const bgColor = bytes[4] & 0x0f;
+  const mc1 = bytes[5] & 0x0f;
+  const mc2 = bytes[6] & 0x0f;
+  const colorMode = bytes[8] === 1 ? 'multicolor' : 'hires';
+  const numChars = Math.min(256, Math.max(1, bytes[10] | (bytes[11] << 8)));
+  const charDataStart = 20;
+  if (bytes.length < charDataStart + numChars * 8) {
+    throw new Error('File .ctm troncato prima del blocco dati charset.');
+  }
+
+  const tiles: C64AssetTile[] = [];
+  for (let i = 0; i < numChars; i++) {
+    const pixels: number[][] = [];
+    for (let r = 0; r < 8; r++) {
+      const b = bytes[charDataStart + i * 8 + r];
+      if (colorMode === 'hires') {
+        pixels.push(Array.from({ length: 8 }, (_, bit) => ((b >> (7 - bit)) & 1)));
+      } else {
+        pixels.push(Array.from({ length: 4 }, (_, p) => (b >> (6 - p * 2)) & 0x03));
+      }
+    }
+    tiles.push({ id: i, pixels, cellColor: 1 });
+  }
+
+  return {
+    schema: 'c64asset/1',
+    id,
+    kind: 'charset',
+    mode: colorMode,
+    size: { w: colorMode === 'multicolor' ? 4 : 8, h: 8, frames: numChars },
+    colors: { palette: 'studio', own: bgColor, shared: [mc1, mc2] },
+    tiles,
+    provenance: buildDefaultProvenance('charpad-ctm', { version, numChars }, {
+      id: 'own',
+      class: 'own',
+      attributionRequired: false,
+    }),
+    constraints: { status: 'ok', issues: [] },
+  };
+}

@@ -11,9 +11,11 @@ import {
   Eraser,
   FlipHorizontal,
   FlipVertical,
+  Loader2,
   Plus,
   RotateCcw,
   Save,
+  Sparkles,
   Upload,
 } from 'lucide-react';
 import { C64_PALETTE, GameProject } from '../data/c64Catalog';
@@ -34,6 +36,7 @@ import {
 } from '../utils/c64AssetIR';
 import { decodeImageFileToRgba, importSpritemateFile } from '../utils/pngToC64';
 import { AssetImportModal } from './AssetImportModal';
+import { BatchAssetImportModal, BatchPngItem } from './BatchAssetImportModal';
 
 interface SpriteStudioViewProps {
   activeProject: GameProject;
@@ -184,6 +187,11 @@ export const SpriteStudioView: React.FC<SpriteStudioViewProps> = ({
   const [savedNotice, setSavedNotice] = useState(false);
   const [pngWarning, setPngWarning] = useState<string | null>(null);
   const [pendingImport, setPendingImport] = useState<{ fileName: string; rgba: RgbaBuffer } | null>(null);
+  const [batchImportItems, setBatchImportItems] = useState<BatchPngItem[] | null>(null);
+
+  const [aiSpritePrompt, setAiSpritePrompt] = useState('');
+  const [aiSpriteLoading, setAiSpriteLoading] = useState(false);
+  const [aiSpriteError, setAiSpriteError] = useState<string | null>(null);
 
   const applyImportedSpriteGrid = (
     sprMode: 'hires' | 'multicolor',
@@ -212,14 +220,24 @@ export const SpriteStudioView: React.FC<SpriteStudioViewProps> = ({
   };
 
   const handleImportPng = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
+    const files = Array.from(e.target.files ?? []).filter((f) => /\.(png|webp|bmp|gif|jpe?g)$/i.test(f.name) || f.type.startsWith('image/'));
     e.target.value = '';
-    if (!file) return;
+    if (files.length === 0) return;
     try {
-      const rgba = await decodeImageFileToRgba(file);
-      setPendingImport({ fileName: file.name, rgba });
+      if (files.length === 1) {
+        const rgba = await decodeImageFileToRgba(files[0]);
+        setPendingImport({ fileName: files[0].name, rgba });
+      } else {
+        const decoded: BatchPngItem[] = [];
+        for (const f of files.slice(0, 24)) {
+          const rgba = await decodeImageFileToRgba(f);
+          const id = `${activeProject.prefix}_${f.name.replace(/\.[^.]+$/, '').replace(/[^a-z0-9_]+/gi, '_').toLowerCase()}`.slice(0, 30);
+          decoded.push({ id, fileName: f.name, rgba });
+        }
+        setBatchImportItems(decoded);
+      }
     } catch (err) {
-      setPngWarning(err instanceof Error ? err.message : 'Impossibile decodificare il file PNG selezionato.');
+      setPngWarning(err instanceof Error ? err.message : 'Impossibile decodificare i file PNG selezionati.');
     }
   };
 
@@ -227,6 +245,23 @@ export const SpriteStudioView: React.FC<SpriteStudioViewProps> = ({
     applyImportedSpriteGrid(res.mode, res.pixels, res.primaryColor, res.mcol0, res.mcol1);
     setPngWarning(res.warning);
     setPendingImport(null);
+  };
+
+  const handleApplyBatchSprites = (results: SpriteConvertOutput[], sharedColors: [number, number]) => {
+    if (results.length === 0) return;
+    const baseOffset = parsedSprites.length;
+    results.forEach((res, idx) => {
+      const asm =
+        res.mode === 'multicolor'
+          ? spriteGridToAcmeMulticolorAsm(res.asset.id, res.pixels, baseOffset + idx)
+          : spriteGridToAcmeAsm(res.asset.id, res.pixels, baseOffset + idx);
+      onSaveSpriteToProject(activeProject.id, res.asset.id, asm);
+    });
+    const first = results[0];
+    setLabel(first.asset.id);
+    applyImportedSpriteGrid(first.mode, first.pixels, first.primaryColor, sharedColors[0], sharedColors[1]);
+    setPngWarning(`Importati ${results.length} sprite batch nel progetto (MCOL0=${sharedColors[0]}, MCOL1=${sharedColors[1]}).`);
+    setBatchImportItems(null);
   };
 
   const handleImportSpritemate = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -487,10 +522,23 @@ export const SpriteStudioView: React.FC<SpriteStudioViewProps> = ({
           </button>
           <label className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#2a3347] bg-[#161b26] text-xs font-medium text-[#7ee787] hover:border-[#4f6df5] cursor-pointer transition-colors whitespace-nowrap shrink-0">
             <Upload className="w-3.5 h-3.5" />
-            Importa PNG
+            Importa PNG (1 o Batch)
             <input
               type="file"
               accept="image/png,image/*"
+              multiple
+              onChange={handleImportPng}
+              className="hidden"
+            />
+          </label>
+          <label className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#2a3347] bg-[#161b26] text-xs font-medium text-[#79c0ff] hover:border-[#4f6df5] cursor-pointer transition-colors whitespace-nowrap shrink-0">
+            <Upload className="w-3.5 h-3.5" />
+            Cartella PNG
+            <input
+              type="file"
+              accept="image/png,image/*"
+              multiple
+              {...({ webkitdirectory: '' } as any)}
               onChange={handleImportPng}
               className="hidden"
             />
@@ -617,6 +665,53 @@ export const SpriteStudioView: React.FC<SpriteStudioViewProps> = ({
                 </button>
               ))}
             </div>
+          </div>
+
+          {/* Generazione Sprite AI (R4.7) */}
+          <div className="space-y-2 border-t border-[#2a3347] pt-4">
+            <div className="text-xs font-medium text-[#79c0ff] flex items-center gap-1.5">
+              <Sparkles className="w-3.5 h-3.5" />
+              Genera Sprite con AI (24×21)
+            </div>
+            <div className="flex gap-1.5">
+              <input
+                type="text"
+                value={aiSpritePrompt}
+                onChange={(e) => setAiSpritePrompt(e.target.value)}
+                placeholder="Es. navicella aliena con ali"
+                className="flex-1 min-w-0 px-2.5 py-1.5 rounded border border-[#2a3347] bg-[#0d1117] text-xs text-white"
+              />
+              <button
+                type="button"
+                disabled={aiSpriteLoading || !aiSpritePrompt.trim()}
+                onClick={async () => {
+                  setAiSpriteLoading(true);
+                  setAiSpriteError(null);
+                  try {
+                    const res = await fetch('/api/ai/generate-sprite', {
+                      method: 'POST',
+                      headers: { 'Content-Type': 'application/json' },
+                      body: JSON.stringify({
+                        description: aiSpritePrompt.trim(),
+                        mode: multicolorMode ? 'multicolor' : 'hires',
+                      }),
+                    });
+                    const data = await res.json();
+                    if (!res.ok) throw new Error(data?.error || 'Errore generazione sprite');
+                    setLabel(`${activeProject.prefix}_${data.label}`.slice(0, 32));
+                    applyImportedSpriteGrid(data.mode, data.rows, data.color, mcol0Id, mcol1Id);
+                  } catch (err: any) {
+                    setAiSpriteError(err?.message || 'Errore AI sprite');
+                  } finally {
+                    setAiSpriteLoading(false);
+                  }
+                }}
+                className="px-2.5 py-1.5 rounded bg-[#4f6df5] hover:bg-[#627df8] disabled:opacity-50 text-xs font-medium text-white shrink-0 inline-flex items-center gap-1"
+              >
+                {aiSpriteLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : 'Crea'}
+              </button>
+            </div>
+            {aiSpriteError && <div className="text-[11px] text-[#f85149]">{aiSpriteError}</div>}
           </div>
 
           <div className="space-y-2 border-t border-[#2a3347] pt-4">
@@ -1153,6 +1248,16 @@ export const SpriteStudioView: React.FC<SpriteStudioViewProps> = ({
           initialMode={multicolorMode ? 'multicolor' : 'hires'}
           onApply={handleApplyPngModal}
           onClose={() => setPendingImport(null)}
+        />
+      )}
+
+      {batchImportItems && (
+        <BatchAssetImportModal
+          items={batchImportItems}
+          initialTab="sprites"
+          initialMode={multicolorMode ? 'multicolor' : 'hires'}
+          onApplySprites={handleApplyBatchSprites}
+          onClose={() => setBatchImportItems(null)}
         />
       )}
     </div>

@@ -6,6 +6,7 @@ import {
   Download,
   HelpCircle,
   Layers,
+  Loader2,
   Play,
   Sliders,
   Sparkles,
@@ -22,6 +23,7 @@ import {
   GENRE_PROFILES,
   LEGO_TEMPLATES,
   LegoProjectManifest,
+  migrateManifestV1ToV2,
   promptToLegoManifest,
 } from '../data/legoRegistry';
 import { downloadTextFile, parseSpritesFromAsm } from '../utils/c64Utils';
@@ -98,6 +100,12 @@ export const WizardNewGameV2: React.FC<WizardNewGameV2Props> = ({
   const [promptText, setPromptText] = useState<string>(
     'Un gioco sparatutto veloce stile galassia con navicella ciano e ondate nemiche'
   );
+  const [aiLoading, setAiLoading] = useState<boolean>(false);
+  const [aiError, setAiError] = useState<string | null>(null);
+  const [clarifyQuestions, setClarifyQuestions] = useState<
+    { id: string; question: string; options: string[] }[]
+  >([]);
+  const [clarifyAnswers, setClarifyAnswers] = useState<Record<string, string>>({});
 
   const parsedDefaults = useMemo(() => parseSpritesFromAsm(SI_SPRITES_RAW), []);
   const [selectedSpriteIdx, setSelectedSpriteIdx] = useState<number>(0);
@@ -270,10 +278,111 @@ export const WizardNewGameV2: React.FC<WizardNewGameV2Props> = ({
             className="w-full px-3.5 py-2.5 rounded-lg border border-[#2a3347] bg-[#0d1117] text-sm text-white focus:outline-none focus:border-[#4f6df5]"
           />
 
+          {clarifyQuestions.length > 0 && (
+            <div className="p-4 rounded-lg border border-[#4f6df5]/50 bg-[#0d1117] space-y-3">
+              <div className="text-xs font-semibold text-[#79c0ff]">
+                Domande rapide di chiarimento (opzionali)
+              </div>
+              {clarifyQuestions.map((q) => (
+                <div key={q.id} className="space-y-1.5">
+                  <div className="text-xs text-white font-medium">{q.question}</div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {q.options.map((opt) => (
+                      <button
+                        key={opt}
+                        type="button"
+                        onClick={() => setClarifyAnswers((prev) => ({ ...prev, [q.id]: opt }))}
+                        className={`px-2.5 py-1 rounded text-xs border ${
+                          clarifyAnswers[q.id] === opt
+                            ? 'bg-[#4f6df5] border-[#4f6df5] text-white'
+                            : 'bg-[#161b26] border-[#2a3347] text-[#c9d1d9] hover:border-[#4f6df5]'
+                        }`}
+                      >
+                        {opt}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {aiError && (
+            <div className="p-3 rounded-lg border border-[#f85149]/50 bg-[#0d1117] text-xs text-[#f85149]">
+              {aiError}
+            </div>
+          )}
+
           <div className="flex flex-wrap items-center gap-3">
             <button
               type="button"
+              disabled={aiLoading || !promptText.trim()}
+              onClick={async () => {
+                setAiLoading(true);
+                setAiError(null);
+                try {
+                  const enrichedPrompt = [
+                    promptText.trim(),
+                    ...Object.entries(clarifyAnswers).map(([k, v]) => `${k}: ${v}`),
+                  ].join(' · ');
+                  const res = await fetch('/api/ai/brief-to-manifest', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ prompt: enrichedPrompt }),
+                  });
+                  const data = await res.json();
+                  if (!res.ok) {
+                    throw new Error(data?.error || `Errore HTTP ${res.status}`);
+                  }
+                  const normalized = migrateManifestV1ToV2(data.manifest);
+                  normalized.prefix = deriveUniquePrefix(normalized.slug, usedPrefixes);
+                  setManifest(normalized);
+                  setEntryPath('steps');
+                  setStep(2);
+                } catch (err: any) {
+                  setAiError(err?.message || 'Errore nella chiamata AI.');
+                } finally {
+                  setAiLoading(false);
+                }
+              }}
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#4f6df5] hover:bg-[#627df8] disabled:opacity-50 text-xs font-semibold text-white whitespace-nowrap shrink-0"
+            >
+              {aiLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
+              {aiLoading ? 'Generazione AI...' : 'Genera con AI nei 6 passi'}
+            </button>
+            <button
+              type="button"
+              disabled={aiLoading || !promptText.trim()}
+              onClick={async () => {
+                setAiLoading(true);
+                setAiError(null);
+                try {
+                  const res = await fetch('/api/ai/clarify-brief', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ prompt: promptText }),
+                  });
+                  const data = await res.json();
+                  if (!res.ok) throw new Error(data?.error || 'Errore chiarimento AI');
+                  setClarifyQuestions(data.questions || []);
+                  if ((data.questions || []).length === 0) {
+                    setAiError('Il prompt è già chiaro! Premi "Genera con AI nei 6 passi".');
+                  }
+                } catch (err: any) {
+                  setAiError(err?.message || 'Errore chiarimento AI.');
+                } finally {
+                  setAiLoading(false);
+                }
+              }}
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-[#2a3347] bg-[#0d1117] hover:border-[#79c0ff] text-xs font-medium text-[#79c0ff] whitespace-nowrap shrink-0"
+            >
+              <HelpCircle className="w-3.5 h-3.5" />
+              Chiarisci prima (max 3 domande)
+            </button>
+            <button
+              type="button"
               onClick={() => {
+                setAiError(null);
                 const next = promptToLegoManifest(promptText, usedPrefixes);
                 setManifest(next);
                 setEntryPath('steps');
@@ -281,18 +390,19 @@ export const WizardNewGameV2: React.FC<WizardNewGameV2Props> = ({
               }}
               className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-[#2a3347] bg-[#0d1117] hover:border-[#4f6df5] text-xs font-medium text-white whitespace-nowrap shrink-0"
             >
-              Pre-compila i 6 passi
+              Parser offline → 6 passi
             </button>
             <button
               type="button"
               onClick={() => {
+                setAiError(null);
                 const next = promptToLegoManifest(promptText, usedPrefixes);
                 onCreateProject(generateProjectFromManifest(next));
               }}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#4f6df5] hover:bg-[#627df8] text-xs font-semibold text-white whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-[#2a3347] bg-[#0d1117] hover:border-[#2ea043] text-xs font-medium text-[#7ee787] whitespace-nowrap shrink-0"
             >
-              <Sparkles className="w-3.5 h-3.5" />
-              Genera e Apri subito
+              <Wand2 className="w-3.5 h-3.5" />
+              Crea subito (offline)
             </button>
           </div>
         </div>
@@ -351,8 +461,8 @@ export const WizardNewGameV2: React.FC<WizardNewGameV2Props> = ({
               </div>
             ))}
 
-            {/* R1.7 Manifest Classici (Asteroids + Donkey Kong) */}
-            {(Object.entries(CLASSIC_MANIFEST_PRESETS) as ['asteroids' | 'donkey-kong', LegoProjectManifest][]).map(
+            {/* R1.7 & R6.1 Manifest Classici delle 5 famiglie dimostrate */}
+            {Object.entries(CLASSIC_MANIFEST_PRESETS).map(
               ([key, preset]) => (
                 <div
                   key={key}

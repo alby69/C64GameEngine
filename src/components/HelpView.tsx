@@ -1,23 +1,28 @@
 import React, { useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowRight,
   BookOpen,
   Check,
+  Clock,
   Code2,
   Copy,
   Gamepad2,
   HelpCircle,
   Layers,
   Search,
+  Sparkles,
   Terminal,
 } from 'lucide-react';
+import { GENRE_PROFILES } from '../data/legoGenreProfiles';
+import { ENGINE_VERSION, SUPPORTED_MANIFEST_SCHEMA_VERSION } from '../utils/manifestValidator';
 
 interface HelpViewProps {
   onOpenGameInWorkspace: (projectId: string) => void;
-  onOpenTab: (tab: 'workspace' | 'wizard' | 'editor' | 'sid' | 'roadmap') => void;
+  onOpenTab: (tab: 'workspace' | 'wizard' | 'editor' | 'play' | 'roadmap') => void;
 }
 
-type HelpTopicId = 'overview' | 'controls' | 'acme' | 'multiplexer' | 'build' | 'faq';
+type HelpTopicId = 'tutorial10' | 'overview' | 'controls' | 'acme' | 'multiplexer' | 'build' | 'faq';
 
 interface HelpTopic {
   id: HelpTopicId;
@@ -28,10 +33,16 @@ interface HelpTopic {
 
 const TOPICS: HelpTopic[] = [
   {
+    id: 'tutorial10',
+    title: 'Tutorial: Primo Gioco in 10 Minuti',
+    subtitle: 'Percorso guidato passo-passo (R7.3) + 13 famiglie di gioco',
+    keywords: 'tutorial 10 minuti primo gioco guida step wizard prompt crea rifinisci gioca esporta famiglie',
+  },
+  {
     id: 'overview',
     title: 'Guida Rapida Studio',
-    subtitle: 'Come usare Workspace, Editor, SID e Wizard',
-    keywords: 'studio workspace editor wizard audio sid',
+    subtitle: 'Come usare Crea, Rifinisci (Editor + SID), Gioca/Esporta e Wizard',
+    keywords: 'studio crea rifinisci editor wizard audio sid gioca esporta',
   },
   {
     id: 'controls',
@@ -53,22 +64,79 @@ const TOPICS: HelpTopic[] = [
   },
   {
     id: 'build',
-    title: 'Compilazione .PRG, VICE & Test',
-    subtitle: 'Compilatore browser, Make multi-gioco e c64test.py',
-    keywords: 'make test-all acme docker vice x64sc prg c64test python symbols frog',
+    title: 'Compilazione .PRG, .CRT, VICE & Test',
+    subtitle: 'Compilatore browser, CLI c64forge, Make multi-gioco e c64test.py',
+    keywords: 'make test-all acme docker vice x64sc prg crt c64test python symbols frog c64forge',
   },
   {
     id: 'faq',
     title: 'Risoluzione Problemi',
-    subtitle: 'Errori comuni di assemblaggio, input e video',
-    keywords: 'faq bug errore maiuscole screen ram label duplicata focus',
+    subtitle: 'Errori comuni di assemblaggio, licenze e video',
+    keywords: 'faq bug errore maiuscole screen ram label duplicata focus licenze credits',
+  },
+];
+
+const TUTORIAL_STEPS: {
+  time: string;
+  title: string;
+  titleEn: string;
+  detail: string;
+  ctaLabel: string;
+  targetTab: 'wizard' | 'workspace' | 'editor' | 'play';
+}[] = [
+  {
+    time: 'Min 0–2',
+    title: '1. Scegli un Modello o Descrivilo a Parole',
+    titleEn: 'Pick a Template or Describe with Words',
+    detail:
+      'Apri Nuovo Gioco (Wizard v2): scegli "Descrivilo a parole", "Parti da un modello" tra le 13 famiglie oppure "Modalità esperta". Bastano titolo, famiglia e un paio di regole per generare un manifest JSON v2 valido.',
+    ctaLabel: 'Apri Nuovo Gioco',
+    targetTab: 'wizard',
+  },
+  {
+    time: 'Min 2–4',
+    title: '2. Modifica Scena & Regole nello spazio Crea',
+    titleEn: 'Edit Scene & Rules in Create',
+    detail:
+      'Nel Workspace a 3 colonne, sposta i blocchi LEGO sul canvas 320×200 (sinistra), controlla gli errori in tempo reale nella Console Errori ACME & Manifest (centro) e usa Chat AI o AgentMesh Multi-Agente (destra) con diff approvabili e Annulla/Ripristina.',
+    ctaLabel: 'Vai a Crea',
+    targetTab: 'workspace',
+  },
+  {
+    time: 'Min 4–6',
+    title: '3. Rifinisci Grafica, Tileset & Audio SID',
+    titleEn: 'Refine Sprites, Tilesets & SID Audio',
+    detail:
+      'Passa a Rifinisci per disegnare o importare PNG in batch negli editor Sprite (24×21), Caratteri (8×8 con deduplica), Schermi (40×25), Mappe Livelli e sintetizzare effetti o brani 3-voci nello Studio Audio SID.',
+    ctaLabel: 'Vai a Rifinisci',
+    targetTab: 'editor',
+  },
+  {
+    time: 'Min 6–8',
+    title: '4. Verifica CPU 6502, Hitbox e Licenze Asset',
+    titleEn: 'Verify 6502 CPU, Hitboxes & Licenses',
+    detail:
+      'Attiva la modalità 6502 Reale nel Monitor VIC-II, controlla i registri hardware e verifica nel pannello Build/Manifest che tutti gli asset abbiano una licenza pubblica valida (CC0, CC-BY o own) per sbloccare la pubblicazione.',
+    ctaLabel: 'Controlla in Crea',
+    targetTab: 'workspace',
+  },
+  {
+    time: 'Min 8–10',
+    title: '5. Gioca, Esporta (.PRG / .D64 / .CRT) & Condividi',
+    titleEn: 'Play, Export (.PRG / .D64 / .CRT) & Share',
+    detail:
+      'Apri Gioca / Esporta: gioca a schermo esteso, scarica il file .PRG o disco .D64 per VICE/SD2IEC, la cartuccia .CRT per Kung Fu Flash, genera CREDITS.txt o copia il link #c64game= da condividere nella Galleria.',
+    ctaLabel: 'Vai a Gioca / Esporta',
+    targetTab: 'play',
   },
 ];
 
 export const HelpView: React.FC<HelpViewProps> = ({ onOpenGameInWorkspace, onOpenTab }) => {
-  const [activeTopic, setActiveTopic] = useState<HelpTopicId>('overview');
+  const [activeTopic, setActiveTopic] = useState<HelpTopicId>('tutorial10');
   const [query, setQuery] = useState('');
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+
+  const genreProfilesList = useMemo(() => Object.values(GENRE_PROFILES), []);
 
   const filteredTopics = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -86,18 +154,17 @@ export const HelpView: React.FC<HelpViewProps> = ({ onOpenGameInWorkspace, onOpe
 
   const selectedTopic = filteredTopics.some((t) => t.id === activeTopic)
     ? activeTopic
-    : filteredTopics[0]?.id ?? 'overview';
+    : filteredTopics[0]?.id ?? 'tutorial10';
 
   return (
     <div className="space-y-6">
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-[#2a3347] pb-5">
         <div>
           <h2 className="text-2xl font-bold text-white tracking-tight" style={{ textWrap: 'balance' }}>
-            Guida Operativa C64 Game Engine Studio
+            Guida Operativa &amp; Tutorial C64 Game Engine Studio
           </h2>
           <p className="text-sm text-[#8b949e] mt-1 max-w-3xl">
-            Manuale completo su comandi di gioco, architettura Assembly ACME, Sprite Multiplexer a interrupt raster e
-            pipeline di compilazione per VICE e Commodore 64 reale.
+            Percorso rapido in 10 minuti, catalogo delle 13 famiglie di gioco, architettura Assembly ACME e pipeline di export <code className="text-[#7ee787]">.PRG / .D64 / .CRT</code> (Engine v{ENGINE_VERSION} · Schema v{SUPPORTED_MANIFEST_SCHEMA_VERSION}).
           </p>
         </div>
 
@@ -107,7 +174,7 @@ export const HelpView: React.FC<HelpViewProps> = ({ onOpenGameInWorkspace, onOpe
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Cerca argomento (es. !scr, mux, acme)..."
+            placeholder="Cerca argomento (es. tutorial, !scr, crt)..."
             aria-label="Cerca nella guida"
             className="w-full pl-9 pr-3 py-1.5 rounded border border-[#2a3347] bg-[#161b26] text-xs text-[#e6edf3] placeholder-[#6e7681] focus:outline-none focus:border-[#4f6df5]"
           />
@@ -137,6 +204,14 @@ export const HelpView: React.FC<HelpViewProps> = ({ onOpenGameInWorkspace, onOpe
             <div className="text-[11px] font-semibold text-[#8b949e] px-1">Collegamenti Rapidi</div>
             <button
               type="button"
+              onClick={() => onOpenTab('wizard')}
+              className="w-full text-left px-3 py-2 rounded border border-[#2a3347] bg-[#111622] hover:border-[#4f6df5] text-xs text-white font-medium transition-colors flex items-center justify-between"
+            >
+              <span>Wizard Nuovo Gioco</span>
+              <Sparkles className="w-3.5 h-3.5 text-[#79c0ff]" />
+            </button>
+            <button
+              type="button"
               onClick={() => onOpenGameInWorkspace('frog')}
               className="w-full text-left px-3 py-2 rounded border border-[#2a3347] bg-[#111622] hover:border-[#4f6df5] text-xs text-[#7ee787] transition-colors"
             >
@@ -161,56 +236,124 @@ export const HelpView: React.FC<HelpViewProps> = ({ onOpenGameInWorkspace, onOpe
               onClick={() => onOpenTab('roadmap')}
               className="w-full text-left px-3 py-2 rounded border border-[#2a3347] bg-[#111622] hover:border-[#4f6df5] text-xs text-[#d2a8ff] transition-colors"
             >
-              Vedi Roadmap e Proposte
+              Vedi Roadmap e Architettura
             </button>
           </div>
         </aside>
 
         {/* Main Content */}
         <section className="lg:col-span-8 xl:col-span-9 rounded-lg border border-[#2a3347] bg-[#161b26] p-6 space-y-6">
+          {selectedTopic === 'tutorial10' && (
+            <div className="space-y-6">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <div className="flex items-center gap-2 text-lg font-semibold text-white">
+                    <Clock className="w-5 h-5 text-[#7ee787]" />
+                    Il Tuo Primo Gioco C64 in 10 Minuti (Tutorial Guidato)
+                  </div>
+                  <p className="text-xs text-[#8b949e] mt-1">
+                    Workflow completo in 5 tappe — disponibile anche in versione estesa in{' '}
+                    <code className="text-[#79c0ff]">docs/TUTORIAL_10_MINUTI.md</code>.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onOpenTab('wizard')}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#4f6df5] hover:bg-[#627df8] text-xs font-semibold text-white whitespace-nowrap shrink-0"
+                >
+                  Inizia ora dal Wizard
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+
+              <div className="space-y-3">
+                {TUTORIAL_STEPS.map((step) => (
+                  <div
+                    key={step.time}
+                    className="p-4 rounded-lg border border-[#242c3d] bg-[#0d1117] flex flex-col md:flex-row md:items-center justify-between gap-3"
+                  >
+                    <div className="space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="px-2 py-0.5 rounded bg-[#1b2438] border border-[#4f6df5]/40 font-mono text-[11px] font-semibold text-[#79c0ff]">
+                          {step.time}
+                        </span>
+                        <h3 className="text-sm font-semibold text-white">{step.title}</h3>
+                        <span className="text-[11px] text-[#8b949e]">({step.titleEn})</span>
+                      </div>
+                      <p className="text-xs text-[#c9d1d9] leading-relaxed">{step.detail}</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => onOpenTab(step.targetTab)}
+                      className="px-3 py-1.5 rounded border border-[#2a3347] bg-[#161b26] hover:border-[#4f6df5] text-xs font-medium text-[#7ee787] whitespace-nowrap shrink-0"
+                    >
+                      {step.ctaLabel}
+                    </button>
+                  </div>
+                ))}
+              </div>
+
+              <div className="space-y-3 pt-2 border-t border-[#242c3d]">
+                <h3 className="text-sm font-semibold text-white">
+                  Le {genreProfilesList.length} Famiglie di Gioco Supportate (Manifest v2 + Template)
+                </h3>
+                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
+                  {genreProfilesList.map((profile) => (
+                    <div
+                      key={profile.family}
+                      className="p-3 rounded-lg border border-[#242c3d] bg-[#0d1117] space-y-1.5"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-semibold text-white">{profile.title}</span>
+                        <span className="font-mono text-[10px] text-[#79c0ff]">{profile.family}</span>
+                      </div>
+                      <p className="text-[11px] text-[#8b949e] leading-snug">{profile.summary}</p>
+                      <div className="text-[10px] font-mono text-[#7ee787]">
+                        Scroll: {profile.defaultScroll} · Colore: {profile.defaultColorMode}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+
           {selectedTopic === 'overview' && (
             <div className="space-y-5">
               <div className="flex items-center gap-2 text-lg font-semibold text-white">
                 <BookOpen className="w-5 h-5 text-[#79c0ff]" />
-                Architettura dello Studio di Sviluppo
+                Architettura a 3 Spazi dello Studio di Sviluppo
               </div>
               <p className="text-xs text-[#c9d1d9] leading-relaxed">
-                <strong>C64 Game Engine Studio</strong> unisce una libreria Assembly 6502 modulare (
-                <code className="text-[#7ee787]">engine/</code>), i giochi completi (
-                <code className="text-[#ffa657]">games/</code>) e gli strumenti visuali di editing in un solo
-                ambiente sincronizzato direttamente coi file reali del repository.
+                <strong>C64 Game Engine Studio</strong> organizza l'intero ciclo di sviluppo in tre spazi essenziali (
+                <strong>Crea</strong>, <strong>Rifinisci</strong>, <strong>Gioca / Esporta</strong>) sincronizzati con la libreria Assembly 6502 (
+                <code className="text-[#7ee787]">engine/</code>) e i progetti <code className="text-[#ffa657]">games/</code>.
               </p>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
                 <div className="p-4 rounded-lg border border-[#242c3d] bg-[#0d1117] space-y-1.5">
-                  <div className="font-semibold text-white">1. Studio 3 Pannelli (Builder Lego) &amp; CPU 6502 Reale</div>
+                  <div className="font-semibold text-white">1. Crea (3 Colonne + AgentMesh + Console)</div>
                   <p className="text-[#8b949e] leading-relaxed">
-                    Alterna <em>Builder Lego</em> e <em>Codice ASM</em> nel Workspace: trascina entità sulla scena 320×200 (snap 8×8), definisci regole IF → THEN e verifica il gioco sul Monitor in modalità{' '}
-                    <code className="text-[#7ee787]">6502 Reale</code> con overlay <code className="text-[#ffa657]">Hitbox</code> ed esportazione <code className="text-[#79c0ff]">.PRG</code> / <code className="text-[#d2a8ff]">.D64</code>.
+                    Alterna <em>Builder Lego</em> e <em>Codice ASM</em>: trascina entità sulla scena 320×200 (snap 8×8), usa Chat AI o AgentMesh Multi-Agente e verifica gli errori nella <em>Console Errori ACME &amp; Manifest</em> con il Monitor <code className="text-[#7ee787]">6502 Reale</code>.
                   </p>
                 </div>
                 <div className="p-4 rounded-lg border border-[#242c3d] bg-[#0d1117] space-y-1.5">
-                  <div className="font-semibold text-white">2. Suite Editor, Importatore PNG &amp; Galleria Template</div>
+                  <div className="font-semibold text-white">2. Rifinisci (Editor Grafici, Batch PNG &amp; Audio SID)</div>
                   <p className="text-[#8b949e] leading-relaxed">
-                    Disegna o importa da <strong>PNG</strong> Caratteri 8×8 (<code className="text-[#d2a8ff]">$3000</code>) e Sprite 24×21 / 12×21 (<code className="text-[#d2a8ff]">$2000</code>) con controllo automatico dei vincoli colore VIC-II, oppure genera un gioco completo da Template o Prompt in <em>Nuovo Gioco</em>.
+                    Disegna o importa da <strong>PNG singolo o batch cartella</strong> Caratteri 8×8 (<code className="text-[#d2a8ff]">$3000</code>), Sprite 24×21 / 12×21 (<code className="text-[#d2a8ff]">$2000</code>), Schermi 40×25, Mappe Livelli RLE e suoni nel sintetizzatore SID a 3 voci.
                   </p>
                 </div>
                 <div className="p-4 rounded-lg border border-[#242c3d] bg-[#0d1117] space-y-1.5">
-                  <div className="font-semibold text-white">3. Audio SID Studio &amp; Sequenziatore 50 Hz</div>
+                  <div className="font-semibold text-white">3. Gioca / Esporta (Galleria, .CRT &amp; Condivisione)</div>
                   <p className="text-[#8b949e] leading-relaxed">
-                    Sintetizzatore per le 3 voci MOS 6581/8580, anteprima degli 8 preset{' '}
-                    <code className="text-[#7ee787]">SID_SFX_*</code> e sequenziatore a 16 step per Voce 2 con
-                    esportazione tabelle per <code className="text-[#7ee787]">music_player.asm</code>.
+                    Esegui i giochi a schermo intero, esporta <code className="text-[#7ee787]">.PRG</code>, dischi{' '}
+                    <code className="text-[#79c0ff]">.D64</code>, cartucce <code className="text-[#ffa657]">.CRT</code>, bundle Nostr/IPFS o link condivisibili con controllo automatico di licenza (<code className="text-[#d2a8ff]">CREDITS.txt</code>).
                   </p>
                 </div>
                 <div className="p-4 rounded-lg border border-[#242c3d] bg-[#0d1117] space-y-1.5">
-                  <div className="font-semibold text-white">4. Wizard &amp; 13 Moduli Engine</div>
+                  <div className="font-semibold text-white">4. Nuovo Gioco (Wizard v2 &amp; 13 Famiglie)</div>
                   <p className="text-[#8b949e] leading-relaxed">
-                    Genera in 4 passaggi un nuovo progetto <code className="text-[#ffa657]">games/&lt;slug&gt;/</code>{' '}
-                    con moduli opzionali (<code className="text-[#7ee787]">sprite_mux</code>,{' '}
-                    <code className="text-[#7ee787]">raster_lanes</code>,{' '}
-                    <code className="text-[#7ee787]">tilemap</code>, <code className="text-[#7ee787]">collision</code>,{' '}
-                    <code className="text-[#7ee787]">music_player</code>) e scrolling hardware VIC-II.
+                    Crea progetti da prompt naturale o template per tutte le 13 famiglie di gioco (<code className="text-[#ffa657]">Schema v{SUPPORTED_MANIFEST_SCHEMA_VERSION}</code>) in modalità Semplice o Esperta.
                   </p>
                 </div>
               </div>
@@ -353,7 +496,7 @@ export const HelpView: React.FC<HelpViewProps> = ({ onOpenGameInWorkspace, onOpe
                   <strong className="text-white">3. Label locali (.nome) globalmente univoche:</strong>{' '}
                   In ACME le label con il punto iniziale sono visibili in tutta la zona corrente: anteponi sempre il
                   prefisso del gioco (es. <code className="text-[#7ee787]">.ast_loop</code> o{' '}
-                  <code className="text-[#7ee787]">.si_loop</code>). L'analizzatore statico nel Workspace segnala subito
+                  <code className="text-[#7ee787]">.si_loop</code>). La Console Errori in Crea segnala subito
                   eventuali duplicati.
                 </li>
                 <li className="p-3 rounded border border-[#242c3d] bg-[#0d1117]">
@@ -409,20 +552,20 @@ ENGINE_USE_SPRITE_MUX = 1
             <div className="space-y-5">
               <div className="flex items-center gap-2 text-lg font-semibold text-white">
                 <Terminal className="w-5 h-5 text-[#79c0ff]" />
-                Compilazione ACME, Docker ed Esecuzione in VICE
+                Compilazione ACME, CLI c64forge, Cartucce .CRT &amp; VICE
               </div>
 
               <div className="space-y-3">
                 {[
                   {
+                    key: 'cli-crt',
+                    label: 'Esporta cartuccia .CRT (8KB / 16KB VICE & Kung Fu Flash) da CLI',
+                    cmd: 'npm run c64forge -- export-crt games/space-invaders -o space_invaders.crt',
+                  },
+                  {
                     key: 'make-frog',
                     label: 'Compila Frog con Make',
                     cmd: 'make game GAME=frog',
-                  },
-                  {
-                    key: 'make-ast',
-                    label: 'Compila Asteroidi con Make',
-                    cmd: 'make game GAME=asteroids',
                   },
                   {
                     key: 'acme-frog',
@@ -431,18 +574,13 @@ ENGINE_USE_SPRITE_MUX = 1
                   },
                   {
                     key: 'vice-ast',
-                    label: 'Avvia su emulatore VICE',
-                    cmd: 'x64sc games/frog/frog.prg',
-                  },
-                  {
-                    key: 'test-si',
-                    label: 'Esegui test automatici 6502 (Space Invaders)',
-                    cmd: 'make test',
+                    label: 'Avvia su emulatore VICE (.PRG o .CRT)',
+                    cmd: 'x64sc -cartcrt frog.crt  # oppure: x64sc games/frog/frog.prg',
                   },
                   {
                     key: 'test-all',
-                    label: 'Compila e testa tutti i giochi (Space Invaders, Asteroidi, Frog, Hello)',
-                    cmd: 'make test-all',
+                    label: 'Compila e testa tutti i 7 giochi + test unitari Vitest',
+                    cmd: 'make test-all && npm test',
                   },
                 ].map((item) => (
                   <div
@@ -487,7 +625,16 @@ ENGINE_USE_SPRITE_MUX = 1
                   <p className="text-[#c9d1d9] leading-relaxed">
                     Due moduli inclusi condividono la stessa label locale. Rinominala usando il prefisso del file o del
                     gioco (es. <code className="text-[#7ee787]">.ast_wait_loop</code>) oppure verifica l'elenco nella
-                    scheda <em>Verifica ACME</em> del Workspace.
+                    Console Errori di <em>Crea</em>.
+                  </p>
+                </div>
+
+                <div className="p-4 rounded-lg border border-[#242c3d] bg-[#0d1117] space-y-1">
+                  <div className="font-semibold text-white">
+                    L'export pubblico (Link, Bundle Nostr/IPFS, CREDITS) è bloccato con LIC-001
+                  </div>
+                  <p className="text-[#c9d1d9] leading-relaxed">
+                    Almeno un asset nel manifest ha licenza <code className="text-[#ff7b72]">unknown</code>. Sostituiscilo dall'<em>Asset Browser</em> (CC0 / CC-BY) oppure imposta esplicitamente la sua provenienza prima dell'export pubblico.
                   </p>
                 </div>
 
@@ -497,28 +644,17 @@ ENGINE_USE_SPRITE_MUX = 1
                   </div>
                   <p className="text-[#c9d1d9] leading-relaxed">
                     Hai scritto una stringa <code className="text-[#ff7b72]">!scr "TESTO"</code> in maiuscolo.
-                    Convertila in minuscolo (<code className="text-[#7ee787]">!scr "testo", 0</code>): sul C64 apparira
+                    Convertila in minuscolo (<code className="text-[#7ee787]">!scr "testo", 0</code>): sul C64 apparirà
                     in caratteri maiuscoli puliti.
                   </p>
                 </div>
 
                 <div className="p-4 rounded-lg border border-[#242c3d] bg-[#0d1117] space-y-1">
                   <div className="font-semibold text-white">
-                    Gli sprite di Asteroidi superano $2800: dove metto il codice di gioco?
+                    Come porto uno sprite disegnato in Rifinisci dentro al gioco?
                   </div>
                   <p className="text-[#c9d1d9] leading-relaxed">
-                    I 44 sprite di Asteroidi occupano <code className="text-[#d2a8ff]">$2000–$2AFF</code>. Per questo
-                    il modulo principale colloca l'entry point a <code className="text-[#7ee787]">* = $3000</code>,
-                    subito dopo <code className="text-[#ffa657]">!src "ast_sprites.asm"</code>.
-                  </p>
-                </div>
-
-                <div className="p-4 rounded-lg border border-[#242c3d] bg-[#0d1117] space-y-1">
-                  <div className="font-semibold text-white">
-                    Come porto uno sprite disegnato nell'Editor dentro al gioco?
-                  </div>
-                  <p className="text-[#c9d1d9] leading-relaxed">
-                    Apri <strong>Editor → Sprite (24×21)</strong>, seleziona il blocco o creane uno nuovo e premi{' '}
+                    Apri <strong>Rifinisci → Sprite (24×21)</strong>, importa un PNG (singolo o batch) o disegna il blocco e premi{' '}
                     <em>Salva nel progetto</em>: lo studio aggiorna automaticamente{' '}
                     <code className="text-[#ffa657]">&lt;prefix&gt;_sprites.asm</code> e il Monitor VIC-II si ricarica
                     all'istante.

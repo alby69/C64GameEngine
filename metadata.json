@@ -1,0 +1,7 @@
+{
+  "name": "C64 Game Engine & AI Studio",
+  "description": "Commodore 64 6502 Assembly Game Engine with Visual Studio, Lego Manifests, Asset Editors, SID Audio Catalog, and Server-Side Gemini AI Game Generation & Refinement",
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

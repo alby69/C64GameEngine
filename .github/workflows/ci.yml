@@ -55,3 +55,10 @@ jobs:
           EOF
           acme -f cbm -o /tmp/api_assert_smoke.prg -I engine /tmp/api_assert_smoke.asm
           test -s /tmp/api_assert_smoke.prg
+      - name: Verify browser assembler byte-for-byte parity with ACME CLI (R0.5)
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+      - run: npm ci
+      - run: npm run verify:acme-parity

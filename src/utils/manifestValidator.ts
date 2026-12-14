@@ -34,6 +34,65 @@ const VALID_TRIGGERS = new Set<LegoRuleTrigger>([
   'on_game_over',
 ]);
 
+export const ENGINE_VERSION = '2.4.0';
+export const SUPPORTED_MANIFEST_SCHEMA_VERSION = 2;
+export const MIN_SUPPORTED_ENGINE_VERSION = '1.0.0';
+
+export interface ManifestCompatibilityReport {
+  compatible: boolean;
+  engineVersion: string;
+  schemaVersion: number;
+  status: 'ok' | 'migrated' | 'unsupported';
+  message: string;
+}
+
+export function checkManifestCompatibility(
+  manifest: Pick<LegoProjectManifest, 'schemaVersion' | 'engineVersion'>
+): ManifestCompatibilityReport {
+  const schemaVer = Number(manifest.schemaVersion ?? 1);
+  const engVer = (manifest.engineVersion || ENGINE_VERSION).trim();
+  const major = parseInt(engVer.split('.')[0] || '2', 10);
+  const currentMajor = parseInt(ENGINE_VERSION.split('.')[0], 10);
+
+  if (!Number.isInteger(schemaVer) || schemaVer < 1 || schemaVer > SUPPORTED_MANIFEST_SCHEMA_VERSION) {
+    return {
+      compatible: false,
+      engineVersion: engVer,
+      schemaVersion: schemaVer,
+      status: 'unsupported',
+      message: `Schema manifest v${schemaVer} non supportato da Engine v${ENGINE_VERSION} (max v${SUPPORTED_MANIFEST_SCHEMA_VERSION}).`,
+    };
+  }
+
+  if (Number.isFinite(major) && major > currentMajor) {
+    return {
+      compatible: false,
+      engineVersion: engVer,
+      schemaVersion: schemaVer,
+      status: 'unsupported',
+      message: `Manifest destinato a Engine v${engVer} (> v${ENGINE_VERSION}). Aggiorna C64GameEngine.`,
+    };
+  }
+
+  if (schemaVer === 1) {
+    return {
+      compatible: true,
+      engineVersion: engVer,
+      schemaVersion: schemaVer,
+      status: 'migrated',
+      message: `Manifest v1 compatibile e migrabile automaticamente a Schema v${SUPPORTED_MANIFEST_SCHEMA_VERSION}.`,
+    };
+  }
+
+  return {
+    compatible: true,
+    engineVersion: engVer,
+    schemaVersion: schemaVer,
+    status: 'ok',
+    message: `Compatibile con Engine v${ENGINE_VERSION} (Schema v${SUPPORTED_MANIFEST_SCHEMA_VERSION}).`,
+  };
+}
+
 export function validateManifest(
   manifest: LegoProjectManifest,
   assembledProject?: GameProject,
@@ -41,6 +100,23 @@ export function validateManifest(
 ): ManifestValidationResult {
   const issues: ManifestValidationIssue[] = [];
   const ZP_BUDGET = 96; // $20-$7F riservato ai giochi
+
+  const compat = checkManifestCompatibility(manifest);
+  if (!compat.compatible) {
+    issues.push({
+      code: 'ENGINE_COMPATIBILITY',
+      severity: 'error',
+      field: 'engineVersion',
+      message: compat.message,
+    });
+  } else if (compat.status === 'migrated') {
+    issues.push({
+      code: 'SCHEMA_MIGRATION_RECOMMENDED',
+      severity: 'info',
+      field: 'schemaVersion',
+      message: compat.message,
+    });
+  }
 
   if (manifest.schemaVersion !== 1 && manifest.schemaVersion !== 2) {
     issues.push({

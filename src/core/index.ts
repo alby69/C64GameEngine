@@ -6,6 +6,14 @@ export * from '../utils/acmeErrorTranslator';
 export * from '../utils/c64Emulator';
 export * from '../utils/c64Utils';
 export * from '../utils/d64Builder';
+export * from '../utils/crtBuilder';
 export * from '../utils/legoCodegen';
-export * from '../utils/manifestValidator';
+export {
+  MIN_SUPPORTED_ENGINE_VERSION,
+  checkManifestCompatibility,
+  validateManifest,
+  type ManifestCompatibilityReport,
+  type ManifestValidationIssue,
+  type ManifestValidationResult,
+} from '../utils/manifestValidator';
 export * from '../utils/c64AssetIR';

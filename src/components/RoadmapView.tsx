@@ -9,11 +9,16 @@ import {
 } from 'lucide-react';
 import roadmapMarkdown from '../../ROADMAP.md?raw';
 import { ENGINE_API, MEMORY_MAP, REFACTORING_MAPPING } from '../data/c64Catalog';
+import {
+  ENGINE_VERSION,
+  MIN_SUPPORTED_ENGINE_VERSION,
+  SUPPORTED_MANIFEST_SCHEMA_VERSION,
+} from '../utils/manifestValidator';
 
 interface RoadmapViewProps {
   onOpenWizard: () => void;
   onOpenGameInWorkspace: (projectId: string) => void;
-  onOpenTab: (tab: 'workspace' | 'editor' | 'sid' | 'help') => void;
+  onOpenTab: (tab: 'workspace' | 'editor' | 'play' | 'help') => void;
 }
 
 interface ParsedRoadmapEntry {
@@ -120,6 +125,7 @@ function parseRoadmapMarkdown(md: string): {
 
 export const RoadmapView: React.FC<RoadmapViewProps> = ({
   onOpenWizard,
+  onOpenTab,
 }) => {
   const [section, setSection] = useState<'roadmap' | 'architecture' | 'api' | 'memory'>('roadmap');
   const [search, setSearch] = useState('');
@@ -152,11 +158,23 @@ export const RoadmapView: React.FC<RoadmapViewProps> = ({
       {/* Header + Sub-navigation */}
       <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 border-b border-[#2a3347] pb-5">
         <div>
-          <h2 className="text-2xl font-bold text-white tracking-tight" style={{ textWrap: 'balance' }}>
-            Roadmap Tecnica e Architettura
-          </h2>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <h2 className="text-2xl font-bold text-white tracking-tight" style={{ textWrap: 'balance' }}>
+              Roadmap Tecnica e Architettura
+            </h2>
+            <span className="px-2 py-0.5 rounded border border-[#2a3347] bg-[#161b26] font-mono text-[11px] text-[#79c0ff]">
+              Engine v{ENGINE_VERSION} · Schema v{SUPPORTED_MANIFEST_SCHEMA_VERSION} (min v{MIN_SUPPORTED_ENGINE_VERSION})
+            </span>
+          </div>
           <p className="text-sm text-[#8b949e] mt-1 max-w-3xl">
-            Letta direttamente da <code className="text-[#7ee787]">ROADMAP.md</code> come unica fonte di verità: stato reale verificato e fasi evolutive del motore <code className="text-[#ffa657]">C64GameEngine</code>.
+            Letta direttamente da <code className="text-[#7ee787]">ROADMAP.md</code> come unica fonte di verità: stato reale verificato e fasi evolutive del motore <code className="text-[#ffa657]">C64GameEngine</code>.{' '}
+            <button
+              type="button"
+              onClick={() => onOpenTab('help')}
+              className="text-[#79c0ff] hover:underline font-medium"
+            >
+              Apri Tutorial 10 min →
+            </button>
           </p>
         </div>
 

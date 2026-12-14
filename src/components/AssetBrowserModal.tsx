@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { CheckCircle2, ExternalLink, Plus, Search, ShieldCheck, X } from 'lucide-react';
+import { CheckCircle2, ExternalLink, Loader2, Plus, Search, ShieldCheck, Sparkles, X } from 'lucide-react';
 import catalogJson from '../../assets/catalog.json';
 import { AssetLicense, LegoManifestAsset } from '../data/legoRegistry';
 import { AssetCatalogFile, C64AssetKind, C64AssetMode, CatalogEntry } from '../utils/c64AssetIR';
@@ -30,10 +30,13 @@ export const AssetBrowserModal: React.FC<AssetBrowserModalProps> = ({
   const [kindFilter, setKindFilter] = useState<'tutti' | C64AssetKind>('tutti');
   const [modeFilter, setModeFilter] = useState<'tutti' | C64AssetMode>('tutti');
   const [licenseFilter, setLicenseFilter] = useState<'tutti' | 'free-reuse' | 'attribution' | 'own'>('tutti');
+  const [scoutLoading, setScoutLoading] = useState(false);
+  const [scoutError, setScoutError] = useState<string | null>(null);
+  const [scoutReasons, setScoutReasons] = useState<Record<string, string>>({});
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return catalog.assets.filter((item) => {
+    const list = catalog.assets.filter((item) => {
       if (kindFilter !== 'tutti' && item.kind !== kindFilter) return false;
       if (modeFilter !== 'tutti' && item.mode !== modeFilter) return false;
       if (licenseFilter !== 'tutti' && item.license.class !== licenseFilter) return false;
@@ -43,7 +46,12 @@ export const AssetBrowserModal: React.FC<AssetBrowserModalProps> = ({
       }
       return true;
     });
-  }, [catalog.assets, query, kindFilter, modeFilter, licenseFilter]);
+    return list.sort((a, b) => {
+      const aRec = scoutReasons[a.id] ? 1 : 0;
+      const bRec = scoutReasons[b.id] ? 1 : 0;
+      return bRec - aRec;
+    });
+  }, [catalog.assets, query, kindFilter, modeFilter, licenseFilter, scoutReasons]);
 
   const handleInsert = (entry: CatalogEntry) => {
     const kind: LegoManifestAsset['kind'] =
@@ -138,16 +146,59 @@ export const AssetBrowserModal: React.FC<AssetBrowserModalProps> = ({
             <option value="attribution">Attribution (CC-BY)</option>
             <option value="own">Proprio</option>
           </select>
+
+          <button
+            type="button"
+            disabled={scoutLoading}
+            onClick={async () => {
+              setScoutLoading(true);
+              setScoutError(null);
+              try {
+                const res = await fetch('/api/ai/asset-scout', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({
+                    query: query.trim() || 'gioco arcade C64',
+                    family: kindFilter !== 'tutti' ? kindFilter : 'arcade',
+                  }),
+                });
+                const data = await res.json();
+                if (!res.ok) throw new Error(data?.error || 'Errore Asset Scout');
+                const nextMap: Record<string, string> = {};
+                for (const s of data.suggestions || []) {
+                  nextMap[s.id] = s.reason;
+                }
+                setScoutReasons(nextMap);
+              } catch (err: any) {
+                setScoutError(err?.message || 'Errore Asset Scout AI');
+              } finally {
+                setScoutLoading(false);
+              }
+            }}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded bg-[#4f6df5] hover:bg-[#627df8] disabled:opacity-50 text-xs font-medium text-white shrink-0"
+          >
+            {scoutLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
+            Suggerisci con Asset Scout
+          </button>
         </div>
+
+        {scoutError && (
+          <div className="mx-5 mt-3 p-2.5 rounded border border-[#f85149]/50 bg-[#0d1117] text-xs text-[#f85149]">
+            {scoutError}
+          </div>
+        )}
 
         {/* Asset Cards */}
         <div className="p-5 overflow-y-auto grid grid-cols-1 md:grid-cols-2 gap-3">
           {filtered.map((item) => {
             const alreadyInManifest = existingAssetIds.includes(item.id);
+            const scoutReason = scoutReasons[item.id];
             return (
               <div
                 key={item.id}
-                className="rounded-lg border border-[#2a3347] bg-[#0d1117] p-4 flex flex-col justify-between gap-3"
+                className={`rounded-lg border p-4 flex flex-col justify-between gap-3 bg-[#0d1117] ${
+                  scoutReason ? 'border-[#4f6df5]' : 'border-[#2a3347]'
+                }`}
               >
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between gap-2">
@@ -156,6 +207,11 @@ export const AssetBrowserModal: React.FC<AssetBrowserModalProps> = ({
                       {item.license.id}
                     </span>
                   </div>
+                  {scoutReason && (
+                    <div className="p-2 rounded bg-[#161b26] border border-[#4f6df5]/40 text-[11px] text-[#79c0ff]">
+                      Asset Scout: {scoutReason}
+                    </div>
+                  )}
                   <div className="text-xs text-[#8b949e]">
                     {item.kind} · {item.mode} · {item.size.w}×{item.size.h}
                     {item.size.frames ? ` (${item.size.frames} frame)` : ''} · {item.author}
