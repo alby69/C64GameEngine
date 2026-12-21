@@ -381,27 +381,55 @@ export function assembleProject(project: GameProject, engineFiles: VirtualFile[]
     };
   }
 
-  // Simboli noti durante la pre-espansione (!ifdef) e poi in Pass 1 / Pass 2
+  // Simboli noti durante la pre-espansione (!ifdef/!ifndef/!macro) e poi in Pass 1 / Pass 2
   const symbols = new Map<string, number>();
   const includedOnce = new Set<string>();
+  const macros = new Map<string, { params: string[]; body: string[] }>();
 
-  const collectConstantsAndExpand = (file: VirtualFile, stack: string[]): ExpandedLine[] => {
+  const expandLines = (
+    rawLines: string[],
+    sourceFileName: string,
+    stack: string[],
+    baseLineOffset = 0
+  ): ExpandedLine[] => {
     const out: ExpandedLine[] = [];
-    const lines = file.content.split(/\r?\n/);
-    let ifdefStack: { active: boolean }[] = [];
+    const ifdefStack: { active: boolean }[] = [];
+    let capturingMacro: { name: string; params: string[]; body: string[]; depth: number } | null = null;
 
-    for (let i = 0; i < lines.length; i++) {
-      const clean = stripComment(lines[i]).trim();
+    for (let i = 0; i < rawLines.length; i++) {
+      const clean = stripComment(rawLines[i]).trim();
       if (!clean) continue;
+
+      if (capturingMacro) {
+        if (clean.endsWith('{')) capturingMacro.depth++;
+        if (clean === '}') {
+          capturingMacro.depth--;
+          if (capturingMacro.depth <= 0) {
+            macros.set(capturingMacro.name, {
+              params: capturingMacro.params,
+              body: capturingMacro.body,
+            });
+            capturingMacro = null;
+            continue;
+          }
+        }
+        capturingMacro.body.push(rawLines[i]);
+        continue;
+      }
 
       const isActive = ifdefStack.every((frame) => frame.active);
 
-      // Gestione !ifdef SYMBOL { e chiusura }
+      // Gestione !ifdef / !ifndef SYMBOL { e chiusura }
       const ifdefMatch = clean.match(/^!ifdef\s+([a-zA-Z_][a-zA-Z0-9_]*)\s*\{?$/);
       if (ifdefMatch) {
         const sym = ifdefMatch[1];
-        const defined = symbols.has(sym);
-        ifdefStack.push({ active: isActive && defined });
+        ifdefStack.push({ active: isActive && symbols.has(sym) });
+        continue;
+      }
+      const ifndefMatch = clean.match(/^!ifndef\s+([a-zA-Z_][a-zA-Z0-9_]*)\s*\{?$/);
+      if (ifndefMatch) {
+        const sym = ifndefMatch[1];
+        ifdefStack.push({ active: isActive && !symbols.has(sym) });
         continue;
       }
       if (clean === '}') {
@@ -409,6 +437,66 @@ export function assembleProject(project: GameProject, engineFiles: VirtualFile[]
         continue;
       }
       if (!isActive) continue;
+
+      // Direttiva !macro NAME [arg1, arg2...] {
+      const macroDefMatch = clean.match(/^!macro\s+([a-zA-Z_][a-zA-Z0-9_]*)(?:\s+(.*?))?\s*\{$/);
+      if (macroDefMatch) {
+        const name = macroDefMatch[1];
+        const paramsRaw = (macroDefMatch[2] ?? '').trim();
+        const params = paramsRaw ? splitCommaTopLevel(paramsRaw).map((p) => p.trim()).filter(Boolean) : [];
+        capturingMacro = { name, params, body: [], depth: 1 };
+        continue;
+      }
+
+      // Direttiva !error "..." / !warn "..."
+      const errMatch = clean.match(/^!error\s+"([^"]*)"/);
+      if (errMatch) {
+        errors.push({
+          file: sourceFileName,
+          line: baseLineOffset + i + 1,
+          message: errMatch[1],
+        });
+        continue;
+      }
+      if (/^!warn\s+"([^"]*)"/.test(clean)) {
+        continue;
+      }
+
+      // Invocazione macro +NAME [arg1, arg2...]
+      const macroCallMatch = clean.match(/^\+([a-zA-Z_][a-zA-Z0-9_]*)(?:\s+(.*))?$/);
+      if (macroCallMatch) {
+        const mName = macroCallMatch[1];
+        const macroDef = macros.get(mName);
+        if (!macroDef) {
+          errors.push({
+            file: sourceFileName,
+            line: baseLineOffset + i + 1,
+            message: `Macro non definita: +${mName}`,
+          });
+          continue;
+        }
+        const callArgs = macroCallMatch[2] ? splitCommaTopLevel(macroCallMatch[2]).map((a) => a.trim()) : [];
+        if (callArgs.length !== macroDef.params.length) {
+          errors.push({
+            file: sourceFileName,
+            line: baseLineOffset + i + 1,
+            message: `Macro +${mName} richiede ${macroDef.params.length} argomenti, ricevuti ${callArgs.length}`,
+          });
+          continue;
+        }
+        const substituted = macroDef.body.map((bodyLine) => {
+          let replaced = stripComment(bodyLine);
+          for (let p = 0; p < macroDef.params.length; p++) {
+            const paramName = macroDef.params[p];
+            const escaped = paramName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+            const re = new RegExp(`(?<![a-zA-Z0-9_.])${escaped}(?![a-zA-Z0-9_])`, 'g');
+            replaced = replaced.replace(re, callArgs[p]);
+          }
+          return replaced;
+        });
+        out.push(...expandLines(substituted, sourceFileName, stack, baseLineOffset + i));
+        continue;
+      }
 
       // Cattura immediata di costanti tipo FOO = val per consentire !ifdef successivi
       const eqInline = clean.match(/^([a-zA-Z_][a-zA-Z0-9_]*)\s*=\s*(.+)$/);
@@ -423,8 +511,8 @@ export function assembleProject(project: GameProject, engineFiles: VirtualFile[]
         const target = fileLookup.get(ref) ?? fileLookup.get(srcMatch[1].toLowerCase());
         if (!target) {
           errors.push({
-            file: file.name,
-            line: i + 1,
+            file: sourceFileName,
+            line: baseLineOffset + i + 1,
             message: `File incluso non trovato: "${srcMatch[1]}"`,
           });
           continue;
@@ -435,8 +523,8 @@ export function assembleProject(project: GameProject, engineFiles: VirtualFile[]
         }
         if (stack.includes(target.name)) {
           errors.push({
-            file: file.name,
-            line: i + 1,
+            file: sourceFileName,
+            line: baseLineOffset + i + 1,
             message: `Inclusione circolare rilevata: ${target.name}`,
           });
           continue;
@@ -446,10 +534,13 @@ export function assembleProject(project: GameProject, engineFiles: VirtualFile[]
         continue;
       }
 
-      out.push({ file: file.name, line: i + 1, text: clean });
+      out.push({ file: sourceFileName, line: baseLineOffset + i + 1, text: clean });
     }
     return out;
   };
+
+  const collectConstantsAndExpand = (file: VirtualFile, stack: string[]): ExpandedLine[] =>
+    expandLines(file.content.split(/\r?\n/), file.name, stack, 0);
 
   const expanded = collectConstantsAndExpand(mainFile, [mainFile.name]);
 

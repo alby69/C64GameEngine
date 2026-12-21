@@ -1,19 +1,15 @@
 import express from 'express';
 import fs from 'node:fs';
 import path from 'node:path';
-import { GoogleGenAI, Type } from '@google/genai';
+import { Type } from '@google/genai';
+import {
+  createLlmProvider,
+  LlmProvider,
+  runJsonRepairLoop,
+} from './src/utils/llmProvider';
 
-function getAiClient(): GoogleGenAI | null {
-  const apiKey = process.env.GEMINI_API_KEY?.trim();
-  if (!apiKey) return null;
-  return new GoogleGenAI({
-    apiKey,
-    httpOptions: {
-      headers: {
-        'User-Agent': 'aistudio-build',
-      },
-    },
-  });
+function getLlmProvider(): LlmProvider | null {
+  return createLlmProvider(process.env);
 }
 
 const VALID_FAMILIES = new Set([
@@ -376,53 +372,29 @@ const MANIFEST_RESPONSE_SCHEMA = {
 };
 
 async function generateAndRepairManifest(
-  ai: GoogleGenAI,
+  provider: LlmProvider,
   initialPrompt: string,
   userPromptTag: string,
   maxRepairs = 3
 ): Promise<{ ok: true; manifest: any; repairs: number } | { ok: false; errors: string[] }> {
-  let lastErrors: string[] = [];
-  let lastRawJson = '';
+  const res = await runJsonRepairLoop({
+    provider,
+    purpose: 'brief-to-manifest',
+    initialPrompt,
+    systemInstruction:
+      'Sei un game designer Commodore 64 esperto in architettura 6502/VIC-II. Restituisci esclusivamente JSON valido conforme allo schema senza errori di validazione.',
+    responseSchema: MANIFEST_RESPONSE_SCHEMA,
+    maxRepairs,
+    parseAndNormalize: (parsed) => normalizeManifestV2(parsed, userPromptTag),
+    validate: (normalized) => validateManifestServerSide(normalized),
+    formatRepairPrompt: (lastErrors, lastRawJson) =>
+      `Il manifest JSON precedente ha fallito la validazione C64 con questi errori:\n- ${lastErrors.join('\n- ')}\n\nJSON precedente:\n${lastRawJson}\n\nRipara esclusivamente i campi segnalati mantenendo la descrizione utente: "${userPromptTag}".`,
+  });
 
-  for (let attempt = 0; attempt <= maxRepairs; attempt++) {
-    const contents =
-      attempt === 0
-        ? initialPrompt
-        : `Il manifest JSON precedente ha fallito la validazione C64 con questi errori:\n- ${lastErrors.join('\n- ')}\n\nJSON precedente:\n${lastRawJson}\n\nRipara esclusivamente i campi segnalati mantenendo la descrizione utente: "${userPromptTag}".`;
-
-    const response = await ai.models.generateContent({
-      model: 'gemini-4-hydrogen',
-      contents,
-      config: {
-        responseMimeType: 'application/json',
-        systemInstruction:
-          'Sei un game designer Commodore 64 esperto in architettura 6502/VIC-II. Restituisci esclusivamente JSON valido conforme allo schema senza errori di validazione.',
-        responseSchema: MANIFEST_RESPONSE_SCHEMA,
-      },
-    });
-
-    const text = response.text;
-    if (!text) {
-      lastErrors = ['Risposta vuota dal modello AI.'];
-      continue;
-    }
-
-    try {
-      const parsed = JSON.parse(text);
-      const normalized = normalizeManifestV2(parsed, userPromptTag);
-      const errors = validateManifestServerSide(normalized);
-      if (errors.length === 0) {
-        return { ok: true, manifest: normalized, repairs: attempt };
-      }
-      lastErrors = errors;
-      lastRawJson = JSON.stringify(normalized, null, 2);
-    } catch (e: any) {
-      lastErrors = [`JSON non parsabile: ${e?.message || 'errore sintassi'}`];
-      lastRawJson = text;
-    }
+  if (res.ok && res.value) {
+    return { ok: true, manifest: res.value, repairs: res.repairs };
   }
-
-  return { ok: false, errors: lastErrors };
+  return { ok: false, errors: res.errors };
 }
 
 async function startServer() {
@@ -430,7 +402,12 @@ async function startServer() {
   app.use(express.json({ limit: '1mb' }));
 
   app.get('/api/health', (_req, res) => {
-    res.json({ ok: true, aiConfigured: Boolean(process.env.GEMINI_API_KEY?.trim()) });
+    const provider = getLlmProvider();
+    res.json({
+      ok: true,
+      aiConfigured: Boolean(provider?.isConfigured()),
+      provider: provider?.name ?? 'none',
+    });
   });
 
   // R4.2: Domande opzionali di chiarimento sul GameBrief (max 3)
@@ -440,32 +417,29 @@ async function startServer() {
       if (!prompt || typeof prompt !== 'string' || !prompt.trim()) {
         return res.status(400).json({ error: 'Inserisci una descrizione del gioco.' });
       }
-      const ai = getAiClient();
-      if (!ai) {
+      const provider = getLlmProvider();
+      if (!provider) {
         return res.status(503).json({
           error: 'Chiave GEMINI_API_KEY non configurata sul server. Configura Settings > Secrets.',
         });
       }
 
-      const response = await ai.models.generateContent({
-        model: 'gemini-4-hydrogen',
+      const response = await provider.generateJson({
+        purpose: 'clarify-brief',
         contents: `Valuta questa descrizione per un gioco C64: "${prompt.trim()}".
 Se ci sono ambiguità importanti su genere, controlli o ritmo, genera da 1 a massimo 3 brevi domande di chiarimento in italiano con 3 opzioni ciascuna. Se la descrizione è già abbastanza chiara, restituisci ready: true e questions: [].`,
-        config: {
-          responseMimeType: 'application/json',
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              ready: { type: Type.BOOLEAN },
-              questions: {
-                type: Type.ARRAY,
-                items: {
-                  type: Type.OBJECT,
-                  properties: {
-                    id: { type: Type.STRING },
-                    question: { type: Type.STRING },
-                    options: { type: Type.ARRAY, items: { type: Type.STRING } },
-                  },
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            ready: { type: Type.BOOLEAN },
+            questions: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  id: { type: Type.STRING },
+                  question: { type: Type.STRING },
+                  options: { type: Type.ARRAY, items: { type: Type.STRING } },
                 },
               },
             },
@@ -489,8 +463,8 @@ Se ci sono ambiguità importanti su genere, controlli o ritmo, genera da 1 a mas
       if (!prompt || typeof prompt !== 'string' || !prompt.trim()) {
         return res.status(400).json({ error: 'Inserisci una descrizione del gioco.' });
       }
-      const ai = getAiClient();
-      if (!ai) {
+      const provider = getLlmProvider();
+      if (!provider) {
         return res.status(503).json({
           error: 'Chiave GEMINI_API_KEY non configurata sul server. Configura Settings > Secrets oppure usa il parser offline.',
         });
@@ -505,7 +479,7 @@ Vincoli rigidi:
 - components: tipi ammessi PlayerEntity, PlatformerPlayer, SwarmSpawner, TrafficPool, CpuPaddle, BallEntity, ProjectileEmitter, ScoreHUD. x: 24..312, y: 50..228, spriteSlot univoci 0..7.
 - rules: trigger ammessi on_fire, on_collision_player_enemy, on_reach_goal, on_timer_tick, on_pickup, on_game_over.`;
 
-      const result = await generateAndRepairManifest(ai, basePrompt, prompt.trim(), 3);
+      const result = await generateAndRepairManifest(provider, basePrompt, prompt.trim(), 3);
       if (!result.ok && 'errors' in result) {
         return res.status(422).json({
           error: `Validazione fallita dopo 3 tentativi di riparazione: ${result.errors.join('; ')}`,
@@ -529,15 +503,15 @@ Vincoli rigidi:
       if (!currentManifest || !prompt || typeof prompt !== 'string') {
         return res.status(400).json({ error: 'Manifest attuale e richiesta sono obbligatori.' });
       }
-      const ai = getAiClient();
-      if (!ai) {
+      const provider = getLlmProvider();
+      if (!provider) {
         return res.status(503).json({
           error: 'Chiave GEMINI_API_KEY non configurata sul server. Configura Settings > Secrets.',
         });
       }
 
       const refinePrompt = `Manifest attuale Commodore 64 Lego v2:\n${JSON.stringify(currentManifest, null, 2)}\n\nRichiesta di modifica dell'utente: "${prompt.trim()}"\n\nRestituisci il manifest aggiornato applicando solo le modifiche richieste mantenendo tutti i vincoli hardware C64 e slug/prefix originali.`;
-      const result = await generateAndRepairManifest(ai, refinePrompt, prompt.trim(), 3);
+      const result = await generateAndRepairManifest(provider, refinePrompt, prompt.trim(), 3);
       if (!result.ok && 'errors' in result) {
         return res.status(422).json({
           error: `Impossibile validare la modifica dopo 3 tentativi: ${result.errors.join('; ')}`,
@@ -552,7 +526,7 @@ Vincoli rigidi:
       manifest.prefix = currentManifest.prefix || manifest.prefix;
       manifest.ai = {
         prompt: prompt.trim(),
-        generator: 'gemini-4-hydrogen',
+        generator: provider.model,
         revision: Number(currentManifest?.ai?.revision ?? 1) + 1,
       };
       res.json({ manifest, repairs: result.repairs });
@@ -569,8 +543,8 @@ Vincoli rigidi:
       const catalogPath = path.resolve(process.cwd(), 'assets', 'catalog.json');
       const catalog = JSON.parse(fs.readFileSync(catalogPath, 'utf8'));
       const entries = (catalog.assets || []) as any[];
-      const ai = getAiClient();
-      if (!ai) {
+      const provider = getLlmProvider();
+      if (!provider) {
         return res.status(503).json({
           error: 'Chiave GEMINI_API_KEY non configurata sul server. Configura Settings > Secrets.',
         });
@@ -585,23 +559,20 @@ Vincoli rigidi:
         tags: a.tags,
       }));
 
-      const response = await ai.models.generateContent({
-        model: 'gemini-4-hydrogen',
+      const response = await provider.generateJson({
+        purpose: 'asset-scout',
         contents: `Richiesta gioco C64: "${String(query || family || 'arcade')}". Famiglia: "${String(family || 'arcade')}".
 Seleziona i 5 asset più adatti dal catalogo verificato qui sotto, spiegando in italiano il motivo della scelta:\n${JSON.stringify(compactCatalog)}`,
-        config: {
-          responseMimeType: 'application/json',
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              suggestions: {
-                type: Type.ARRAY,
-                items: {
-                  type: Type.OBJECT,
-                  properties: {
-                    id: { type: Type.STRING },
-                    reason: { type: Type.STRING },
-                  },
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            suggestions: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  id: { type: Type.STRING },
+                  reason: { type: Type.STRING },
                 },
               },
             },
@@ -627,29 +598,26 @@ Seleziona i 5 asset più adatti dal catalogo verificato qui sotto, spiegando in 
       if (!description || typeof description !== 'string') {
         return res.status(400).json({ error: 'Descrizione sprite richiesta.' });
       }
-      const ai = getAiClient();
-      if (!ai) {
+      const provider = getLlmProvider();
+      if (!provider) {
         return res.status(503).json({
           error: 'Chiave GEMINI_API_KEY non configurata sul server. Configura Settings > Secrets.',
         });
       }
 
       const width = mode === 'multicolor' ? 12 : 24;
-      const response = await ai.models.generateContent({
-        model: 'gemini-4-hydrogen',
+      const response = await provider.generateJson({
+        purpose: 'generate-sprite',
         contents: `Disegna uno sprite Commodore 64 (${width} colonne x 21 righe) per: "${description.trim()}".
 Usa esattamente 21 righe di lunghezza ${width}.
 Caratteri ammessi: '.' = trasparente (0), '#' = colore primario (2 in multicolor / 1 in hires)${mode === 'multicolor' ? ", 'A' = MCOL0 (1), 'B' = MCOL1 (3)" : ''}.
 Restituisci JSON con label (nome ASCII senza spazi), color (indice C64 1..15) e asciiRows (array di 21 stringhe da ${width} caratteri).`,
-        config: {
-          responseMimeType: 'application/json',
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              label: { type: Type.STRING },
-              color: { type: Type.INTEGER },
-              asciiRows: { type: Type.ARRAY, items: { type: Type.STRING } },
-            },
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            label: { type: Type.STRING },
+            color: { type: Type.INTEGER },
+            asciiRows: { type: Type.ARRAY, items: { type: Type.STRING } },
           },
         },
       });
@@ -688,26 +656,23 @@ Restituisci JSON con label (nome ASCII senza spazi), color (indice C64 1..15) e 
       if (!errorMessage) {
         return res.status(400).json({ error: 'errorMessage è obbligatorio.' });
       }
-      const ai = getAiClient();
-      if (!ai) {
+      const provider = getLlmProvider();
+      if (!provider) {
         return res.status(503).json({
           error: 'Chiave GEMINI_API_KEY non configurata sul server. Configura Settings > Secrets.',
         });
       }
 
-      const response = await ai.models.generateContent({
-        model: 'gemini-4-hydrogen',
+      const response = await provider.generateJson({
+        purpose: 'explain-error',
         contents: `Analizza questo errore ACME 6502 per Commodore 64:\nErrore: "${errorMessage}"\n\nContesto:\n${assemblyContext || 'N/A'}\n\nSpiega in italiano la causa, indica il campo del manifest correlato (es. screen.borderColor, components[0].spriteSlot, prefix) e fornisci un breve snippet corretto.`,
-        config: {
-          responseMimeType: 'application/json',
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              explanation: { type: Type.STRING },
-              fixHint: { type: Type.STRING },
-              manifestField: { type: Type.STRING },
-              correctedCodeSnippet: { type: Type.STRING },
-            },
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            explanation: { type: Type.STRING },
+            fixHint: { type: Type.STRING },
+            manifestField: { type: Type.STRING },
+            correctedCodeSnippet: { type: Type.STRING },
           },
         },
       });
@@ -730,29 +695,26 @@ Restituisci JSON con label (nome ASCII senza spazi), color (indice C64 1..15) e 
       if (!instruction || typeof instruction !== 'string') {
         return res.status(400).json({ error: 'Istruzione per hook @custom richiesta.' });
       }
-      const ai = getAiClient();
-      if (!ai) {
+      const provider = getLlmProvider();
+      if (!provider) {
         return res.status(503).json({
           error: 'Chiave GEMINI_API_KEY non configurata sul server. Configura Settings > Secrets.',
         });
       }
 
-      const response = await ai.models.generateContent({
-        model: 'gemini-4-hydrogen',
+      const response = await provider.generateJson({
+        purpose: 'custom-hook',
         contents: `Scrivi un breve blocco Assembly 6502 compatibile ACME per Commodore 64 da inserire dentro l'hook "${hookName}" del progetto con prefisso "${prefix || 'gm'}".
 Richiesta: "${instruction.trim()}".
 Vincoli:
 - Usa SOLO mnemonici standard 6502 (lda, ldx, sta, inc, dec, cmp, beq, bne, rts, ecc.) e label locali con il punto (.skip).
 - Non includere "* =", "!src" o "rts" finali se è un hook inline (init / update_frame); se hook="subroutines" definisci almeno una label completa terminata con rts.
 - Usa solo registri VIC-II sicuri ($D020, $D021, $D000-$D010) o Zero Page gioco ($20-$7F).`,
-        config: {
-          responseMimeType: 'application/json',
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              code: { type: Type.STRING },
-              summary: { type: Type.STRING },
-            },
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            code: { type: Type.STRING },
+            summary: { type: Type.STRING },
           },
         },
       });
@@ -1078,15 +1040,15 @@ Vincoli:
 
     if (
       !(await runStep('manifest', 'Manifest Agent · Schema v2', 640, async () => {
-        const ai = getAiClient();
-        if (ai) {
+        const provider = getLlmProvider();
+        if (provider) {
           const basePrompt = currentManifest
             ? `Aggiorna questo manifest C64 JSON:\n${JSON.stringify(currentManifest)}\nRichiesta: "${run.prompt}"`
             : `Genera un manifest JSON Lego v2 per C64 da questa descrizione: "${run.prompt}". profile.family tra: ${Array.from(VALID_FAMILIES).join(', ')}.`;
-          const aiRes = await generateAndRepairManifest(ai, basePrompt, run.prompt, 2);
+          const aiRes = await generateAndRepairManifest(provider, basePrompt, run.prompt, 2);
           if (aiRes.ok) {
             run.proposedManifest = aiRes.manifest;
-            return { summary: `Manifest AI validato (riparazioni: ${aiRes.repairs})` };
+            return { summary: `Manifest AI validato (${provider.name}, riparazioni: ${aiRes.repairs})` };
           }
         }
         run.proposedManifest = buildDeterministicManifestFromPrompt(run.prompt, currentManifest);

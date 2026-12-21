@@ -1,4 +1,5 @@
 import { GameProject, VirtualFile } from '../core/c64Types';
+import { validateEngineModuleFlags } from '../data/engineModules';
 import {
   LEGO_COMPONENT_CATALOG,
   LegoProjectManifest,
@@ -299,6 +300,34 @@ export function validateManifest(
       severity: 'error',
       field: 'assets',
       message: `Numero di sprite asset registrati (${spriteAssetsCount}) superiore al massimo del multiplexer (24). Riduci gli sprite asset o raggruppali.`,
+    });
+  }
+
+  // Verifica dipendenze tra moduli engine (fonte unica: engine/modules.tsv -> engineModules.ts)
+  const declaredFlags = new Set<string>();
+  if (manifest.profile?.scroll === 'lanes') {
+    declaredFlags.add('ENGINE_USE_RASTER_LANES');
+    declaredFlags.add('ENGINE_USE_TILEMAP');
+  }
+  if (manifest.components.some((c) => c.type === 'PlatformerPlayer')) {
+    declaredFlags.add('ENGINE_USE_PLATFORMER_PLAYER');
+    declaredFlags.add('ENGINE_USE_TILE_COLLISION_EXT');
+    declaredFlags.add('ENGINE_USE_TILEMAP');
+  }
+  if (assembledProject) {
+    for (const file of assembledProject.files) {
+      const matches = file.content.matchAll(/^\s*(ENGINE_USE_[A-Z0-9_]+)\s*=\s*1\b/gm);
+      for (const m of matches) {
+        declaredFlags.add(m[1]);
+      }
+    }
+  }
+  for (const depErr of validateEngineModuleFlags(declaredFlags)) {
+    issues.push({
+      code: 'MODULE_DEPENDENCY_ERROR',
+      severity: 'error',
+      field: 'engineFlags',
+      message: `Dipendenza modulo engine mancante: ${depErr}.`,
     });
   }
 

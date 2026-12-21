@@ -286,7 +286,7 @@ export const WorkspaceInspectorPanel: React.FC<WorkspaceInspectorPanelProps> = (
           >
             <option value="zp-game">Zero Page Gioco ($0020–$004F)</option>
             <option value="zp-engine">Zero Page Engine ($0000–$001F)</option>
-            <option value="engine-ram">Variabili Engine ($0300–$03A7)</option>
+            <option value="engine-ram">Variabili Engine ($0300–$03AB)</option>
             <option value="mux">
               {activeProject.slug === 'frog' ? 'Raster Lanes ($C110–$C13F)' : 'Multiplexer IRQ ($C000–$C02F)'}
             </option>

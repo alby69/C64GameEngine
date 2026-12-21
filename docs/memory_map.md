@@ -36,6 +36,7 @@ $0354 - $0364   COLL_*_CACHE, VIC_SCROLL_*, MUS_*, TILE_* (collision, scroll, mu
 $0365 - $0369   RASTER_SPLITS_N, RASTER_SPLIT_IDX, RASTER_FRM, RASTER_BASE_CTRL2, RASTER_CHAR_BASE_HI
 $036A - $0381   PAL/NTSC ($036A-$036B) e sequenziatore mus3 ($036C-$0381)
 $0382 - $03A7   TCOLL_MAP ($0382), POOL_* ($0384), PPHYS_* ($0388), PPLY_* ($0390-$03A7)
+$03A8 - $03AB   IRQ_CURRENT_LO/HI, IRQ_ACTIVE, IRQ_NEXT_LINE (arbitro IRQ raster)
 
 $D000 - $D02E   Registri VIC-II
 $D400 - $D41C   Registri SID
@@ -47,7 +48,7 @@ $DC00 - $DC0F   CIA 1 (joystick e matrice tastiera)
 
 | Regola | Motivo |
 |---|---|
-| L'engine usa **solo** `$02-$1F` e `$0300-$03A7` | Un gioco può usare `$20-$7F` senza conflitti, e due giochi non si pestano i piedi |
+| L'engine usa **solo** `$02-$1F` e `$0300-$03AB` | Un gioco può usare `$20-$7F` senza conflitti, e due giochi non si pestano i piedi |
 | Il gioco **non** scrive mai nei registri hardware | L'unico modo per parlare con l'hardware è l'API dell'engine: il gioco resta portabile |
 | I dati sprite stanno in `$2000` | Indirizzo standard del VIC-II: il blocco 0 = `$2000/64` = `$80` |
 | Il codice sta sotto `$2000` | Così i dati grafici non vengono sovrascritti dal codice |
@@ -75,8 +76,8 @@ $DC00 - $DC0F   CIA 1 (joystick e matrice tastiera)
 | `$0B`-`$0C` | `ZP_TMP_LO`, `ZP_TMP_HI` | Temporanei 8/16 bit |
 | `$0D`-`$0E` | `ZP_OFFSET`, `ZP_OFFSET_HI` | Offset a 16 bit |
 | `$0F`-`$10` | `ZP_PTR` | Puntatore indiretto 16 bit |
-| `$11`-`$12` | `ZP_SRC` | Puntatore sorgente 16 bit |
-| `$13`-`$14` | `ZP_DST` | Puntatore destinazione 16 bit |
+| `$11`-`$12` | `ZP_PTR2` | Puntatore 2 16 bit (sorgente/argomento) |
+| `$13`-`$14` | `ZP_PTR3` | Puntatore 3 16 bit (destinazione) |
 | `$15`-`$19` | `ZP_KEY`, `ZP_MUL`, `ZP_MUL2`, `ZP_ROW`, `ZP_COL` | Utilità |
 | `$1A`-`$1F` | `ZP_RESULT_LO/HI`, `ZP_RAND`, `ZP_ADSR`, `ZP_ARG`, `ZP_ARG2` | Utilità |
 

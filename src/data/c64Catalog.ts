@@ -1,4 +1,7 @@
 import c64hw from '../../engine/c64hw.inc?raw';
+import engineDepsInc from '../../engine/engine_deps.inc?raw';
+import macrosInc from '../../engine/macros.inc?raw';
+import irqAsm from '../../engine/irq.asm?raw';
 import engineAsm from '../../engine/engine.asm?raw';
 import vicDriver from '../../engine/vic_driver.asm?raw';
 import sidDriver from '../../engine/sid_driver.asm?raw';
@@ -79,6 +82,9 @@ export type { C64Color, GameProject, VirtualFile };
 export const ENGINE_FILES: VirtualFile[] = [
   { id: 'eng-entry', path: 'engine/engine.asm', name: 'engine.asm', folder: 'engine', readOnly: true, content: engineAsm },
   { id: 'eng-hw', path: 'engine/c64hw.inc', name: 'c64hw.inc', folder: 'engine', readOnly: true, content: c64hw },
+  { id: 'eng-deps', path: 'engine/engine_deps.inc', name: 'engine_deps.inc', folder: 'engine', readOnly: true, content: engineDepsInc },
+  { id: 'eng-macros', path: 'engine/macros.inc', name: 'macros.inc', folder: 'engine', readOnly: true, content: macrosInc },
+  { id: 'eng-irq', path: 'engine/irq.asm', name: 'irq.asm', folder: 'engine', readOnly: true, content: irqAsm },
   { id: 'eng-vic', path: 'engine/vic_driver.asm', name: 'vic_driver.asm', folder: 'engine', readOnly: true, content: vicDriver },
   { id: 'eng-sid', path: 'engine/sid_driver.asm', name: 'sid_driver.asm', folder: 'engine', readOnly: true, content: sidDriver },
   { id: 'eng-spr', path: 'engine/sprite_mgr.asm', name: 'sprite_mgr.asm', folder: 'engine', readOnly: true, content: spriteMgr },
@@ -380,7 +386,7 @@ export const ENGINE_API: EngineRoutine[] = [
   {
     module: 'tilemap.asm',
     name: 'tilemap_draw_screen / unpack_rle / render_grid',
-    params: 'ZP_SRC / ZP_DST (!ifdef ENGINE_USE_TILEMAP)',
+    params: 'ZP_PTR2 / ZP_PTR3 (!ifdef ENGINE_USE_TILEMAP)',
     effect: 'Decomprime mappe RLE e copia schermate 40x25 in Screen/Color RAM',
     snippet: '    jsr tilemap_unpack_rle\n    jsr tilemap_draw_screen',
   },
@@ -401,7 +407,7 @@ export const ENGINE_API: EngineRoutine[] = [
   {
     module: 'raster_lanes.asm',
     name: 'raster_lanes_setup / init / set_scroll / wait_frame',
-    params: 'ZP_SRC/DST = tabelle, A = bande, X = scroll (!ifdef ENGINE_USE_RASTER_LANES)',
+    params: 'ZP_PTR2/ZP_PTR3 = tabelle, A = bande, X = scroll (!ifdef ENGINE_USE_RASTER_LANES)',
     effect: 'IRQ split multi-banda per scrolling fine $D016 indipendente su ogni corsia',
     snippet: '    lda #11\n    ldx #$10\n    jsr raster_lanes_setup\n    jsr raster_lanes_init',
   },
@@ -422,7 +428,7 @@ export const ENGINE_API: EngineRoutine[] = [
   {
     module: 'tilemap.asm',
     name: 'tilemap_copy_color_row / fill_rows / fill_color_slice',
-    params: 'A = riga, ZP_SRC = buf, ZP_ARG = colore',
+    params: 'A = riga, ZP_PTR2 = buf, ZP_ARG = colore',
     effect: 'Copia veloce strisce 40B in Color RAM, riempie bande multi-riga o fette parziali',
     snippet: '    lda #9\n    jsr tilemap_copy_color_row',
   },
@@ -450,9 +456,9 @@ export const ENGINE_API: EngineRoutine[] = [
   {
     module: 'tile_collision_ext.asm',
     name: 'tcoll_set_map / check_tile_below / check_tile_ladder / check_aabb_pool',
-    params: 'ZP_SRC = attr 40x25, ZP_TMP_X/HI, ZP_TMP_Y (!ifdef ENGINE_USE_TILE_COLLISION_EXT)',
+    params: 'ZP_PTR2 = attr 40x25, ZP_TMP_X/HI, ZP_TMP_Y (!ifdef ENGINE_USE_TILE_COLLISION_EXT)',
     effect: 'Mappa attributi secondaria 40x25 ($00-$03: vuoto/solido/scala/scala rotta), sonda piedi e AABB vs pool',
-    snippet: '    lda #<my_attr_map\n    sta ZP_SRC\n    lda #>my_attr_map\n    sta ZP_SRC + 1\n    jsr tcoll_set_map',
+    snippet: '    +set_ptr my_attr_map, ZP_PTR2\n    jsr tcoll_set_map',
   },
   {
     module: 'object_pool.asm',
@@ -475,6 +481,13 @@ export const ENGINE_API: EngineRoutine[] = [
     effect: 'FSM giocatore IDLE/WALK/CLIMB/JUMP con salto parabolico, aggancio scale e animazione automatica',
     snippet: '    jsr pply_init\n    jsr pply_update\n    jsr pply_draw',
   },
+  {
+    module: 'irq.asm',
+    name: 'irq_init / irq_register / irq_dispatch',
+    params: 'A = handler_lo, X = handler_hi (!ifdef ENGINE_USE_IRQ)',
+    effect: 'Arbitro IRQ raster unificato ($0314/$0315, $03A8–$03AB) per sprite_mux e raster_lanes',
+    snippet: '    jsr irq_init\n    +set_raster_hook my_irq_handler',
+  },
 ];
 
 export interface MemoryRegion {
@@ -485,9 +498,9 @@ export interface MemoryRegion {
 }
 
 export const MEMORY_MAP: MemoryRegion[] = [
-  { range: '$0002 – $001F', owner: 'Engine', purpose: 'Zero Page Engine', notes: 'Puntatori ZP_PTR, ZP_SRC, ZP_DST e temporanei condivisi' },
+  { range: '$0002 – $001F', owner: 'Engine', purpose: 'Zero Page Engine', notes: 'Puntatori ZP_PTR ($0F), ZP_PTR2 ($11), ZP_PTR3 ($13) e temporanei condivisi' },
   { range: '$0020 – $007F', owner: 'Gioco', purpose: 'Zero Page Gioco', notes: '96 byte liberi per stato, coordinate, vite, punteggio' },
-  { range: '$0300 – $03A7', owner: 'Engine', purpose: 'Variabili Engine v4', notes: 'VIC/scroll/sprite, IRQ $0314, KBD_MATRIX, collision, raster_lanes, PAL/NTSC ($036A), mus3 ($036C–$0381), tcoll/pool/platformer ($0382–$03A7)' },
+  { range: '$0300 – $03AB', owner: 'Engine', purpose: 'Variabili Engine v4', notes: 'VIC/scroll/sprite, IRQ $0314, KBD_MATRIX, collision, raster_lanes, PAL/NTSC ($036A), mus3 ($036C–$0381), tcoll/pool/platformer ($0382–$03A7), irq ($03A8–$03AB)' },
   { range: '$0400 – $07E7', owner: 'Engine', purpose: 'Screen RAM (40x25)', notes: '1000 byte gestiti da vic_driver.asm e text.asm' },
   { range: '$07F8 – $07FF', owner: 'Engine', purpose: 'Sprite Pointers', notes: '8 puntatori ai blocchi grafici (blocco = indirizzo / 64)' },
   { range: '$0801 – $0812', owner: 'Gioco', purpose: 'Stub BASIC + Trampolino', notes: '10 SYS 2064 + JMP entry point del gioco' },

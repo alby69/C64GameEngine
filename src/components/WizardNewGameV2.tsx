@@ -8,8 +8,11 @@ import {
   Layers,
   Loader2,
   Play,
+  Plus,
+  Redo2,
   Sliders,
   Sparkles,
+  Undo2,
   Volume2,
   Wand2,
 } from 'lucide-react';
@@ -113,9 +116,38 @@ export const WizardNewGameV2: React.FC<WizardNewGameV2Props> = ({
     () => parsedDefaults[0]?.pixels
   );
 
-  const [manifest, setManifest] = useState<LegoProjectManifest>(() =>
-    buildManifestForFamily('shooter', usedPrefixes)
-  );
+  const initialManifest = useMemo(() => buildManifestForFamily('shooter', usedPrefixes), [usedPrefixes]);
+  const [manifest, setManifest] = useState<LegoProjectManifest>(initialManifest);
+  const [history, setHistory] = useState<LegoProjectManifest[]>([initialManifest]);
+  const [historyIdx, setHistoryIdx] = useState<number>(0);
+
+  const updateManifest = (updater: LegoProjectManifest | ((prev: LegoProjectManifest) => LegoProjectManifest)) => {
+    setManifest((prev) => {
+      const next = typeof updater === 'function' ? updater(prev) : updater;
+      const newHistory = history.slice(0, historyIdx + 1);
+      newHistory.push(next);
+      setHistory(newHistory);
+      setHistoryIdx(newHistory.length - 1);
+      return next;
+    });
+  };
+
+  const handleUndo = () => {
+    if (historyIdx > 0) {
+      const prevIdx = historyIdx - 1;
+      setHistoryIdx(prevIdx);
+      setManifest(history[prevIdx]);
+    }
+  };
+
+  const handleRedo = () => {
+    if (historyIdx < history.length - 1) {
+      const nextIdx = historyIdx + 1;
+      setHistoryIdx(nextIdx);
+      setManifest(history[nextIdx]);
+    }
+  };
+
   const [previewFileIdx, setPreviewFileIdx] = useState<number>(0);
 
   const family: GameFamilyId = manifest.profile?.family ?? 'shooter';
@@ -149,12 +181,12 @@ export const WizardNewGameV2: React.FC<WizardNewGameV2Props> = ({
     next.slug = manifest.slug;
     next.prefix = deriveUniquePrefix(manifest.slug, usedPrefixes);
     next.description = manifest.description;
-    setManifest(next);
+    updateManifest(next);
   };
 
   const updatePlayerParam = (key: 'speed' | 'jumpImpulse' | 'inputMapping' | 'movementAxis', value: string | number) => {
     if (!playerComp) return;
-    setManifest((prev) => ({
+    updateManifest((prev) => ({
       ...prev,
       components: prev.components.map((c) =>
         c.id === playerComp.id ? { ...c, params: { ...c.params, [key]: value } } : c
@@ -164,7 +196,7 @@ export const WizardNewGameV2: React.FC<WizardNewGameV2Props> = ({
 
   const updateEnemyParam = (key: 'speed' | 'count' | 'frequency', value: number) => {
     if (!enemyOrBallComp) return;
-    setManifest((prev) => ({
+    updateManifest((prev) => ({
       ...prev,
       components: prev.components.map((c) =>
         c.id === enemyOrBallComp.id ? { ...c, params: { ...c.params, [key]: value } } : c
@@ -178,7 +210,7 @@ export const WizardNewGameV2: React.FC<WizardNewGameV2Props> = ({
     'laser';
 
   const setMainSfxKind = (kind: 'laser' | 'explosion' | 'ufo' | 'blip') => {
-    setManifest((prev) => ({
+    updateManifest((prev) => ({
       ...prev,
       components: prev.components.map((c) =>
         c.type === 'ProjectileEmitter' ? { ...c, params: { ...c.params, sfxKind: kind } } : c
@@ -543,6 +575,36 @@ export const WizardNewGameV2: React.FC<WizardNewGameV2Props> = ({
           {/* Corpo passo attivo */}
           <section className="lg:col-span-8 rounded-lg border border-[#2a3347] bg-[#161b26] p-6 flex flex-col justify-between gap-6">
             <div className="space-y-5">
+              {/* Barra progresso & Backtracking / Undo */}
+              <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 pb-3 border-b border-[#2a3347] text-xs">
+                <div className="flex items-center gap-2 text-[#8b949e]">
+                  <span className="font-semibold text-[#79c0ff]">Passo {step} di 6</span>
+                  <span>({Math.round((step / 6) * 100)}% completato) · {6 - step} passi rimanenti</span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={handleUndo}
+                    disabled={historyIdx <= 0}
+                    title="Annulla ultima modifica (Undo)"
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-[#0d1117] border border-[#2a3347] text-xs text-[#c9d1d9] disabled:opacity-40 hover:border-[#4f6df5]"
+                  >
+                    <Undo2 className="w-3.5 h-3.5" />
+                    Indietro
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleRedo}
+                    disabled={historyIdx >= history.length - 1}
+                    title="Ripristina modifica (Redo)"
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-[#0d1117] border border-[#2a3347] text-xs text-[#c9d1d9] disabled:opacity-40 hover:border-[#4f6df5]"
+                  >
+                    <Redo2 className="w-3.5 h-3.5" />
+                    Avanti
+                  </button>
+                </div>
+              </div>
+
               {/* Header passo + bottone "Perché?" (R2.4) */}
               <div className="flex items-start justify-between gap-3">
                 <div>

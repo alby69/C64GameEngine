@@ -1,0 +1,34 @@
+# C64GameEngine — Catalogo Unico Codici di Errore / Avviso (R8.6)
+# Formato TSV: code<TAB>severity<TAB>message_it<TAB>message_en<TAB>manifest_field
+code	severity	message_it	message_en	manifest_field
+ENGINE_COMPATIBILITY	error	Versione schema o engine del manifest non compatibile con C64GameEngine.	Manifest schema or engine version is incompatible with C64GameEngine.	engineVersion
+SCHEMA_MIGRATION_RECOMMENDED	info	Manifest v1 compatibile e migrabile automaticamente a Schema v2.	Manifest v1 is compatible and can be auto-migrated to Schema v2.	schemaVersion
+SCHEMA_VERSION	error	Versione schema non supportata (attesi 1 o 2).	Unsupported schema version (expected 1 or 2).	schemaVersion
+MISSING_NAME	error	Il titolo del progetto (projectName) non può essere vuoto.	Project title (projectName) must not be empty.	projectName
+INVALID_SLUG	error	Lo slug deve contenere solo caratteri minuscoli a-z, numeri o trattini.	Slug must contain only lowercase a-z characters, digits, or hyphens.	slug
+INVALID_PREFIX	error	Il prefisso ACME deve avere 2–5 caratteri alfanumerici minuscoli.	ACME prefix must be 2–5 lowercase alphanumeric characters.	prefix
+INVALID_COLOR	error	Colore VIC-II fuori intervallo hardware (0..15).	VIC-II color outside hardware range (0..15).	screen.borderColor
+UNKNOWN_COMPONENT	error	Tipo componente Lego sconosciuto nel catalogo.	Unknown Lego component type in catalog.	components
+INVALID_SPRITE_SLOT	error	Slot sprite fuori intervallo valido (0..23).	Sprite slot outside valid range (0..23).	components[].spriteSlot
+SPRITE_SLOT_COLLISION	warning	Slot sprite condiviso tra due o più componenti.	Sprite slot shared between two or more components.	components[].spriteSlot
+OUT_OF_SCREEN_BOUNDS	warning	Coordinate sprite vicine o oltre il bordo visibile VIC-II (X 24..320, Y 50..229).	Sprite coordinates near or beyond visible VIC-II area (X 24..320, Y 50..229).	components[]
+ZP_BUDGET_EXCEEDED	error	Budget Zero Page gioco ($20-$7F, 96 byte) superato.	Game Zero Page budget ($20-$7F, 96 bytes) exceeded.	components
+SPRITE_MUX_REQUIRED	error	Più di 8 sprite hardware dichiarati senza multiplexer attivo.	More than 8 hardware sprites declared without an active multiplexer.	components
+INVALID_TRIGGER	error	Trigger regola sconosciuto nel manifest.	Unknown rule trigger in manifest.	rules[].trigger
+RULE_MISSING_EMITTER	warning	La regola usa 'shoot_projectile' ma manca un componente ProjectileEmitter.	Rule uses 'shoot_projectile' without a ProjectileEmitter component.	rules[]
+RULE_MISSING_ENEMY	warning	La regola ascolta collisioni con nemici ma non sono definiti nemici o palle.	Rule listens for enemy collisions without any enemy or ball component.	rules[]
+SPRITE_ASSETS_OVERFLOW	error	Numero di sprite asset superiore al massimo del multiplexer (24).	Registered sprite asset count exceeds multiplexer maximum (24).	assets
+MODULE_DEPENDENCY_ERROR	error	Modulo engine abilitato senza i moduli prerequisiti definiti in engine/modules.tsv.	Engine module enabled without prerequisite modules defined in engine/modules.tsv.	engineFlags
+ASM_COMPILE_ERROR	error	Errore di assemblaggio ACME 6502 durante la verifica del codice generato.	ACME 6502 assembly error during generated code verification.	files
+MEMORY_SEGMENT_OVERLAP	error	Sovrapposizione tra due segmenti di memoria nel PRG compilato.	Memory segment overlap detected in compiled PRG output.	files
+SPR-001	error	Sprite hires con più di 1 colore oltre alla trasparenza.	Hires sprite contains more than 1 color plus transparency.	assets[].mode
+SPR-002	error	Sprite multicolor con più di 3 colori + sfondo trasparente (quantizzato).	Multicolor sprite exceeds 3 colors + transparent (quantized).	assets[].colors
+SPR-003	error	Sprite oltre il limite massimo hardware o fuori dimensione 24x21/12x21.	Sprite exceeds hardware limit or 24x21/12x21 bounds.	assets[].size
+SPR-004	warning	Proporzioni sorgente immagine diverse da 24:21.	Source image aspect ratio differs significantly from 24:21.	assets[].size
+CHR-001	error	Una o più celle 8x8 superano il limite di colori per cella C64.	One or more 8x8 character cells exceed C64 per-cell color limit.	assets[].mode
+CHR-002	error	Numero di caratteri univoci superiore al limite charset C64 (256).	Unique character count exceeds C64 charset limit (256).	assets[].tiles
+MAP-001	error	Dimensione mappa o tile non valida rispetto alla griglia target.	Map or tile dimensions invalid for target grid.	levels[]
+MEM-001	error	Budget RAM disponibile per l'asset superato.	Available RAM budget for asset exceeded.	assets
+LIC-001	error	Asset con licenza "unknown": export pubblico bloccato.	Asset has "unknown" license: public export blocked.	assets[].license
+LIC-002	error	Asset con termini ristretti ("restricted-terms") senza accettazione esplicita.	Asset uses "restricted-terms" without explicit overrideAccepted.	assets[].license
+LIC-003	warning	Asset con attribuzione obbligatoria privo di autore o attributionText.	Attribution-required asset is missing author or attributionText.	assets[].author

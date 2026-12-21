@@ -428,13 +428,13 @@ ${p}_draw_screen:
     lda #${bgConst}
     jsr vic_set_bg
     lda #<${p}_screen_chars
-    sta ZP_SRC
+    sta ZP_PTR2
     lda #>${p}_screen_chars
-    sta ZP_SRC + 1
+    sta ZP_PTR2 + 1
     lda #<${p}_screen_colors
-    sta ZP_DST
+    sta ZP_PTR3
     lda #>${p}_screen_colors
-    sta ZP_DST + 1
+    sta ZP_PTR3 + 1
     jsr tilemap_draw_screen
     rts
 

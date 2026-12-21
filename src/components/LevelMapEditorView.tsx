@@ -652,22 +652,22 @@ ${p}_load_level_1:
     lda #${p}_level_1_rows
     sta TILE_HEIGHT
     lda #<${p}_tile_chars
-    sta ZP_SRC
+    sta ZP_PTR2
     lda #>${p}_tile_chars
-    sta ZP_SRC + 1
+    sta ZP_PTR2 + 1
     lda #<${p}_tile_colors
-    sta ZP_DST
+    sta ZP_PTR3
     lda #>${p}_tile_colors
-    sta ZP_DST + 1
+    sta ZP_PTR3 + 1
     jsr tilemap_set_lookup
 ${
   useRle
-    ? `    lda #<${p}_level_1_rle\n    sta ZP_SRC\n    lda #>${p}_level_1_rle\n    sta ZP_SRC + 1\n    lda #$00\n    sta ZP_DST\n    lda #$C2                 ; buffer RLE decompresso a $C200\n    sta ZP_DST + 1\n    jsr tilemap_unpack_rle\n    lda #$00\n    sta ZP_SRC\n    lda #$C2\n    sta ZP_SRC + 1`
-    : `    lda #<${p}_level_1_map\n    sta ZP_SRC\n    lda #>${p}_level_1_map\n    sta ZP_SRC + 1`
+    ? `    lda #<${p}_level_1_rle\n    sta ZP_PTR2\n    lda #>${p}_level_1_rle\n    sta ZP_PTR2 + 1\n    lda #$00\n    sta ZP_PTR3\n    lda #$C2                 ; buffer RLE decompresso a $C200\n    sta ZP_PTR3 + 1\n    jsr tilemap_unpack_rle\n    lda #$00\n    sta ZP_PTR2\n    lda #$C2\n    sta ZP_PTR2 + 1`
+    : `    lda #<${p}_level_1_map\n    sta ZP_PTR2\n    lda #>${p}_level_1_map\n    sta ZP_PTR2 + 1`
 }
     jsr tilemap_render_grid${
       exportAttrMap
-        ? `\n    lda #<${p}_level_1_attr\n    sta ZP_SRC\n    lda #>${p}_level_1_attr\n    sta ZP_SRC + 1\n    jsr tcoll_set_map`
+        ? `\n    lda #<${p}_level_1_attr\n    sta ZP_PTR2\n    lda #>${p}_level_1_attr\n    sta ZP_PTR2 + 1\n    jsr tcoll_set_map`
         : ''
     }
     rts

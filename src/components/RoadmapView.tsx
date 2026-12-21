@@ -29,6 +29,7 @@ interface ParsedRoadmapEntry {
   priority: 'Alta' | 'Media' | 'Bassa';
   effort: string;
   acceptance: string;
+  evidence: string;
   status: 'Completato' | 'Pianificato';
 }
 
@@ -106,6 +107,7 @@ function parseRoadmapMarkdown(md: string): {
         : 'Bassa';
       const effort = cleanMdText(cells[3]);
       const rawAcceptance = cells[4] ?? '';
+      const rawEvidence = cells[5] ?? '';
       const isDone = /\(Completato\b/i.test(rawAcceptance) || /\(Completato\b/i.test(cells[1]);
       entries.push({
         id,
@@ -115,6 +117,7 @@ function parseRoadmapMarkdown(md: string): {
         priority,
         effort,
         acceptance: cleanMdText(rawAcceptance) || `${title} (${effort})`,
+        evidence: cleanMdText(rawEvidence),
         status: isDone ? 'Completato' : 'Pianificato',
       });
     }
@@ -348,8 +351,13 @@ export const RoadmapView: React.FC<RoadmapViewProps> = ({
                       <p className="text-xs text-[#c9d1d9] leading-relaxed">{item.acceptance}</p>
                     </div>
 
-                    <div className="pt-2.5 border-t border-[#242c3d] text-[11px] font-mono text-[#8b949e]">
-                      {item.phase}
+                    <div className="pt-2.5 border-t border-[#242c3d] flex flex-col gap-1 text-[11px] font-mono text-[#8b949e]">
+                      <span>{item.phase}</span>
+                      {item.evidence && (
+                        <span className="text-[#79c0ff] truncate" title={item.evidence}>
+                          Evidenza: {item.evidence}
+                        </span>
+                      )}
                     </div>
                   </article>
                 );
