@@ -1,0 +1,144 @@
+{
+  "schemaVersion": 2,
+  "templateId": "space-shooter",
+  "projectName": "Asteroids Arena (Manifest)",
+  "slug": "asteroids-lego",
+  "prefix": "astm",
+  "description": "Arena spaziale con asteroide errante e sparo multi-direzione derivata da games/asteroids.",
+  "profile": {
+    "family": "shooter",
+    "subtype": "arena-asteroids",
+    "scroll": "none",
+    "colorMode": "hires",
+    "players": 1
+  },
+  "progression": {
+    "lives": 3,
+    "levels": 3
+  },
+  "screen": {
+    "borderColor": 0,
+    "bgColor": 0,
+    "textColor": 1,
+    "titleLine1": "ASTEROIDS 64 - ARENA MANIFEST",
+    "titleLine2": "PREMI FIRE PER SPARARE AGLI ASTEROIDI"
+  },
+  "components": [
+    {
+      "id": "ast_ply",
+      "type": "PlayerEntity",
+      "label": "Astronave Arena",
+      "x": 168,
+      "y": 135,
+      "color": 3,
+      "spriteSlot": 0,
+      "params": {
+        "speed": 3,
+        "inputMapping": "JOY_ANY",
+        "movementAxis": "4way"
+      }
+    },
+    {
+      "id": "ast_rock_1",
+      "type": "SwarmSpawner",
+      "label": "Asteroide Grande",
+      "x": 84,
+      "y": 84,
+      "color": 15,
+      "spriteSlot": 1,
+      "params": {
+        "speed": 2,
+        "pattern": "patrol",
+        "count": 2,
+        "frequency": 2
+      }
+    },
+    {
+      "id": "ast_laser",
+      "type": "ProjectileEmitter",
+      "label": "Laser Plasma",
+      "x": 168,
+      "y": 120,
+      "color": 7,
+      "spriteSlot": 2,
+      "params": {
+        "speed": 5,
+        "frequency": 10,
+        "sfxKind": "laser"
+      }
+    },
+    {
+      "id": "ast_hud",
+      "type": "ScoreHUD",
+      "label": "HUD Punteggio & Vite",
+      "x": 24,
+      "y": 50,
+      "color": 1,
+      "spriteSlot": 7,
+      "params": {
+        "hudRow": 0,
+        "initialLives": 3
+      }
+    }
+  ],
+  "rules": [
+    {
+      "id": "r_ast_shoot",
+      "enabled": true,
+      "label": "Fire spara laser",
+      "trigger": "on_fire",
+      "actions": [
+        {
+          "type": "shoot_projectile"
+        },
+        {
+          "type": "play_sfx",
+          "sfxKind": "laser"
+        }
+      ]
+    },
+    {
+      "id": "r_ast_hit",
+      "enabled": true,
+      "label": "Impatto con asteroide",
+      "trigger": "on_collision_player_enemy",
+      "actions": [
+        {
+          "type": "subtract_life"
+        },
+        {
+          "type": "play_sfx",
+          "sfxKind": "explosion"
+        },
+        {
+          "type": "respawn_player"
+        }
+      ]
+    }
+  ],
+  "assets": [],
+  "levels": [
+    {
+      "id": "ast-lvl-1",
+      "name": "Fascia Asteroidi 1",
+      "width": 40,
+      "height": 25
+    }
+  ],
+  "audio": [
+    {
+      "id": "ast-sfx-fire",
+      "name": "Laser Cannone",
+      "kind": "sfx",
+      "preset": "laser",
+      "trigger": "on_fire"
+    }
+  ],
+  "credits": [
+    {
+      "author": "C64GameEngine",
+      "role": "Preset Manifest",
+      "license": "CC0"
+    }
+  ]
+}

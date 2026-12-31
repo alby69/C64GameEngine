@@ -1,0 +1,94 @@
+{
+  "schemaVersion": 2,
+  "templateId": "minimal-arcade",
+  "projectName": "Hello C64 (Manifest)",
+  "slug": "hello-lego",
+  "prefix": "hlm",
+  "description": "Dimostrativo minimale C64 con testo e cambio colore bordo/sfondo.",
+  "profile": {
+    "family": "arcade",
+    "subtype": "minimal",
+    "scroll": "none",
+    "colorMode": "hires",
+    "players": 1
+  },
+  "progression": {
+    "lives": 1,
+    "levels": 1
+  },
+  "screen": {
+    "borderColor": 14,
+    "bgColor": 6,
+    "textColor": 1,
+    "titleLine1": "HELLO COMMODORE 64",
+    "titleLine2": "PREMI UN TASTO"
+  },
+  "components": [
+    {
+      "id": "hl_player",
+      "type": "PlayerEntity",
+      "label": "Cursore Demo",
+      "x": 160,
+      "y": 128,
+      "color": 1,
+      "spriteSlot": 0,
+      "params": {
+        "speed": 2,
+        "inputMapping": "JOY_ANY",
+        "movementAxis": "horizontal"
+      }
+    },
+    {
+      "id": "hl_hud",
+      "type": "ScoreHUD",
+      "label": "HUD Demo",
+      "x": 24,
+      "y": 50,
+      "color": 1,
+      "spriteSlot": 7,
+      "params": {
+        "hudRow": 0,
+        "initialLives": 1
+      }
+    }
+  ],
+  "rules": [
+    {
+      "id": "r_hl_fire",
+      "enabled": true,
+      "label": "Pressione Tasto -> Suono Blip",
+      "trigger": "on_fire",
+      "actions": [
+        {
+          "type": "play_sfx",
+          "sfxKind": "blip"
+        }
+      ]
+    }
+  ],
+  "assets": [],
+  "levels": [
+    {
+      "id": "hl-room",
+      "name": "Schermo Base",
+      "width": 40,
+      "height": 25
+    }
+  ],
+  "audio": [
+    {
+      "id": "hl-sfx",
+      "name": "Blip",
+      "kind": "sfx",
+      "preset": "blip",
+      "trigger": "on_fire"
+    }
+  ],
+  "credits": [
+    {
+      "author": "C64GameEngine",
+      "role": "Minimal Hello Preset",
+      "license": "CC0"
+    }
+  ]
+}

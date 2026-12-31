@@ -1,0 +1,6 @@
+{
+  "name": "c64lib",
+  "description": "Libreria Python e ambiente di sviluppo per programmare giochi Commodore 64 su processore MOS 6502, con generatore assembly, editor sprite, mappa memoria ed esportazione repository GitHub.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

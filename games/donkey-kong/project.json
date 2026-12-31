@@ -1,0 +1,131 @@
+{
+  "schemaVersion": 2,
+  "templateId": "platformer-25m",
+  "projectName": "Donkey Kong 25m (Manifest)",
+  "slug": "dk-25m-lego",
+  "prefix": "dkm",
+  "description": "Platformer a schermata fissa con salto parabolico e barili derivato da games/donkey-kong.",
+  "profile": {
+    "family": "platformer",
+    "subtype": "stage-25m",
+    "scroll": "none",
+    "colorMode": "mixed",
+    "players": 1
+  },
+  "progression": {
+    "lives": 3,
+    "levels": 1
+  },
+  "screen": {
+    "borderColor": 0,
+    "bgColor": 0,
+    "textColor": 2,
+    "titleLine1": "KONG 25M - HOW HIGH CAN YOU GET",
+    "titleLine2": "PREMI FIRE O SPAZIO PER SALTARE"
+  },
+  "components": [
+    {
+      "id": "dk_hero",
+      "type": "PlatformerPlayer",
+      "label": "Jumpman Eroe",
+      "x": 72,
+      "y": 196,
+      "color": 10,
+      "spriteSlot": 0,
+      "params": {
+        "speed": 2,
+        "jumpImpulse": 5,
+        "inputMapping": "JOY_ANY"
+      }
+    },
+    {
+      "id": "dk_barrel",
+      "type": "SwarmSpawner",
+      "label": "Barile Rotolante",
+      "x": 240,
+      "y": 112,
+      "color": 8,
+      "spriteSlot": 1,
+      "params": {
+        "speed": 2,
+        "pattern": "patrol",
+        "count": 2,
+        "frequency": 2
+      }
+    },
+    {
+      "id": "dk_hud",
+      "type": "ScoreHUD",
+      "label": "HUD Punteggio Stage",
+      "x": 24,
+      "y": 50,
+      "color": 1,
+      "spriteSlot": 7,
+      "params": {
+        "hudRow": 0,
+        "initialLives": 3
+      }
+    }
+  ],
+  "rules": [
+    {
+      "id": "r_dk_hit",
+      "enabled": true,
+      "label": "Collisione Barile",
+      "trigger": "on_collision_player_enemy",
+      "actions": [
+        {
+          "type": "subtract_life"
+        },
+        {
+          "type": "play_sfx",
+          "sfxKind": "explosion"
+        },
+        {
+          "type": "respawn_player"
+        }
+      ]
+    },
+    {
+      "id": "r_dk_bonus",
+      "enabled": true,
+      "label": "Raccolta Martello / Bonus",
+      "trigger": "on_pickup",
+      "actions": [
+        {
+          "type": "add_score",
+          "value": 100
+        },
+        {
+          "type": "play_sfx",
+          "sfxKind": "blip"
+        }
+      ]
+    }
+  ],
+  "assets": [],
+  "levels": [
+    {
+      "id": "dk-stage-1",
+      "name": "Stage 1 - 25m",
+      "width": 40,
+      "height": 25
+    }
+  ],
+  "audio": [
+    {
+      "id": "dk-sfx-jump",
+      "name": "Bonus Pickup",
+      "kind": "sfx",
+      "preset": "blip",
+      "trigger": "on_pickup"
+    }
+  ],
+  "credits": [
+    {
+      "author": "C64GameEngine",
+      "role": "Preset Manifest",
+      "license": "CC0"
+    }
+  ]
+}

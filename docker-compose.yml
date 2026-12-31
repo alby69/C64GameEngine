@@ -1,0 +1,78 @@
+services:
+  build:
+    build:
+      context: .
+      target: toolchain
+    image: c64lib-toolchain:local
+    working_dir: /app
+    volumes:
+      - ./src:/app/src:ro
+      - ./examples:/app/examples:ro
+      - ./scripts:/app/scripts:ro
+      - ./dist:/app/dist
+    command: ["python", "scripts/build.py"]
+
+  test:
+    build:
+      context: .
+      target: dev
+    image: c64lib-dev:local
+    working_dir: /app
+    volumes:
+      - ./src:/app/src:ro
+      - ./tests:/app/tests:ro
+      - ./examples:/app/examples:ro
+    command: ["pytest", "-v", "--cov=c64lib", "--cov-report=term-missing"]
+
+  lint:
+    build:
+      context: .
+      target: dev
+    image: c64lib-dev:local
+    working_dir: /app
+    volumes:
+      - ./src:/app/src:ro
+      - ./tests:/app/tests:ro
+      - ./examples:/app/examples:ro
+      - ./scripts:/app/scripts:ro
+    command: ["ruff", "check", "src", "tests", "examples", "scripts"]
+
+  shell:
+    profiles: ["tools"]
+    build:
+      context: .
+      target: toolchain
+    image: c64lib-toolchain:local
+    working_dir: /app
+    stdin_open: true
+    tty: true
+    volumes:
+      - ./src:/app/src
+      - ./examples:/app/examples
+      - ./scripts:/app/scripts
+      - ./tests:/app/tests
+      - ./docs:/app/docs
+      - ./dist:/app/dist
+    command: ["/bin/bash"]
+
+  web:
+    profiles: ["web"]
+    build:
+      context: .
+      target: web
+    image: c64lib-web:local
+    ports:
+      - "8080:8080"
+    restart: unless-stopped
+
+  vice:
+    profiles: ["vice"]
+    build:
+      context: .
+      target: vice
+    image: c64lib-vice:local
+    ports:
+      - "6080:6080"
+    volumes:
+      - ./roms:/roms:ro
+      - ./dist:/dist:ro

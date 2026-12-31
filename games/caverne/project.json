@@ -1,0 +1,132 @@
+{
+  "schemaVersion": 2,
+  "templateId": "maze-collector",
+  "projectName": "Caverne del Mistero (Manifest)",
+  "slug": "caverne-lego",
+  "prefix": "cvm",
+  "description": "Esplorazione labirinto sotterraneo con raccolta gemme ed evitamento trappole.",
+  "profile": {
+    "family": "maze",
+    "subtype": "dungeon",
+    "scroll": "none",
+    "colorMode": "hires",
+    "players": 1
+  },
+  "progression": {
+    "lives": 3,
+    "levels": 3
+  },
+  "screen": {
+    "borderColor": 0,
+    "bgColor": 0,
+    "textColor": 7,
+    "titleLine1": "LE CAVERNE DEL C64",
+    "titleLine2": "RACCOGLI TUTTE LE GEMME"
+  },
+  "components": [
+    {
+      "id": "cv_miner",
+      "type": "PlayerEntity",
+      "label": "Minatore",
+      "x": 160,
+      "y": 128,
+      "color": 14,
+      "spriteSlot": 0,
+      "params": {
+        "speed": 2,
+        "inputMapping": "JOY_ANY",
+        "movementAxis": "4way"
+      }
+    },
+    {
+      "id": "cv_monster",
+      "type": "SwarmSpawner",
+      "label": "Creatura delle Caverne",
+      "x": 80,
+      "y": 80,
+      "color": 2,
+      "spriteSlot": 1,
+      "params": {
+        "speed": 2,
+        "pattern": "patrol",
+        "count": 2,
+        "frequency": 2
+      }
+    },
+    {
+      "id": "cv_hud",
+      "type": "ScoreHUD",
+      "label": "HUD Caverne",
+      "x": 24,
+      "y": 50,
+      "color": 1,
+      "spriteSlot": 7,
+      "params": {
+        "hudRow": 0,
+        "initialLives": 3
+      }
+    }
+  ],
+  "rules": [
+    {
+      "id": "r_cv_hit",
+      "enabled": true,
+      "label": "Contatto Mostro -> -1 Vita",
+      "trigger": "on_collision_player_enemy",
+      "actions": [
+        {
+          "type": "subtract_life",
+          "value": 1
+        },
+        {
+          "type": "play_sfx",
+          "sfxKind": "explosion"
+        },
+        {
+          "type": "respawn_player"
+        }
+      ]
+    },
+    {
+      "id": "r_cv_gem",
+      "enabled": true,
+      "label": "Raccolta Gemma -> +50 Punti",
+      "trigger": "on_pickup",
+      "actions": [
+        {
+          "type": "add_score",
+          "value": 50
+        },
+        {
+          "type": "play_sfx",
+          "sfxKind": "blip"
+        }
+      ]
+    }
+  ],
+  "assets": [],
+  "levels": [
+    {
+      "id": "cv-lvl-1",
+      "name": "Caverna 1",
+      "width": 40,
+      "height": 25
+    }
+  ],
+  "audio": [
+    {
+      "id": "cv-sfx",
+      "name": "Gemma",
+      "kind": "sfx",
+      "preset": "blip",
+      "trigger": "on_pickup"
+    }
+  ],
+  "credits": [
+    {
+      "author": "C64GameEngine",
+      "role": "Maze Collector Preset",
+      "license": "CC0"
+    }
+  ]
+}

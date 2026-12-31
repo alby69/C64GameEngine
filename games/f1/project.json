@@ -1,0 +1,116 @@
+{
+  "schemaVersion": 2,
+  "templateId": "top-down-racing",
+  "projectName": "F1 Grand Prix (Manifest)",
+  "slug": "f1-lego",
+  "prefix": "f1m",
+  "description": "Corsa automobilistica con pista a scorrimento verticale e sorpasso avversari.",
+  "profile": {
+    "family": "racing",
+    "subtype": "circuit",
+    "scroll": "vertical",
+    "colorMode": "multicolor",
+    "players": 1
+  },
+  "progression": {
+    "lives": 3,
+    "levels": 3
+  },
+  "screen": {
+    "borderColor": 0,
+    "bgColor": 11,
+    "textColor": 1,
+    "titleLine1": "F1 GRAND PRIX 64",
+    "titleLine2": "SCHIVA LE AUTO IN PISTA"
+  },
+  "components": [
+    {
+      "id": "f1_car",
+      "type": "PlayerEntity",
+      "label": "Bolide F1",
+      "x": 160,
+      "y": 200,
+      "color": 2,
+      "spriteSlot": 0,
+      "params": {
+        "speed": 3,
+        "inputMapping": "JOY_ANY",
+        "movementAxis": "horizontal"
+      }
+    },
+    {
+      "id": "f1_traffic",
+      "type": "TrafficPool",
+      "label": "Auto Avversarie",
+      "x": 120,
+      "y": 80,
+      "color": 7,
+      "spriteSlot": 1,
+      "params": {
+        "speed": 3,
+        "pattern": "lane_scroll",
+        "count": 2,
+        "frequency": 1
+      }
+    },
+    {
+      "id": "f1_hud",
+      "type": "ScoreHUD",
+      "label": "HUD Giri & Vite",
+      "x": 24,
+      "y": 50,
+      "color": 1,
+      "spriteSlot": 7,
+      "params": {
+        "hudRow": 0,
+        "initialLives": 3
+      }
+    }
+  ],
+  "rules": [
+    {
+      "id": "r_f1_crash",
+      "enabled": true,
+      "label": "Scontro Auto -> -1 Vita + Respawn",
+      "trigger": "on_collision_player_enemy",
+      "actions": [
+        {
+          "type": "subtract_life",
+          "value": 1
+        },
+        {
+          "type": "play_sfx",
+          "sfxKind": "explosion"
+        },
+        {
+          "type": "respawn_player"
+        }
+      ]
+    }
+  ],
+  "assets": [],
+  "levels": [
+    {
+      "id": "f1-track-1",
+      "name": "Monza Circuit",
+      "width": 40,
+      "height": 25
+    }
+  ],
+  "audio": [
+    {
+      "id": "f1-sfx",
+      "name": "Scontro",
+      "kind": "sfx",
+      "preset": "explosion",
+      "trigger": "on_collision_player_enemy"
+    }
+  ],
+  "credits": [
+    {
+      "author": "C64GameEngine",
+      "role": "Racing Preset",
+      "license": "CC0"
+    }
+  ]
+}

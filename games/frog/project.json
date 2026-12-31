@@ -1,0 +1,148 @@
+{
+  "schemaVersion": 2,
+  "templateId": "river-crosser",
+  "projectName": "Highway Frog (Manifest)",
+  "slug": "frog-lego",
+  "prefix": "frgm",
+  "description": "Attraversamento corsie di traffico e tronchi derivato da games/frog.",
+  "profile": {
+    "family": "crosser",
+    "subtype": "highway-river",
+    "scroll": "lanes",
+    "colorMode": "multicolor",
+    "players": 1
+  },
+  "progression": {
+    "lives": 3,
+    "levels": 3
+  },
+  "screen": {
+    "borderColor": 0,
+    "bgColor": 6,
+    "textColor": 13,
+    "titleLine1": "HIGHWAY FROG 64",
+    "titleLine2": "ATTRAVERSA LE CORSIE FINO ALLA META"
+  },
+  "components": [
+    {
+      "id": "frg_ply",
+      "type": "PlayerEntity",
+      "label": "Rana 4-Way",
+      "x": 152,
+      "y": 204,
+      "color": 13,
+      "spriteSlot": 0,
+      "params": {
+        "speed": 2,
+        "inputMapping": "JOY_ANY",
+        "movementAxis": "4way"
+      }
+    },
+    {
+      "id": "frg_lane1",
+      "type": "TrafficPool",
+      "label": "Auto Corsia 1",
+      "x": 220,
+      "y": 148,
+      "color": 2,
+      "spriteSlot": 1,
+      "params": {
+        "speed": 3,
+        "pattern": "lane_scroll",
+        "frequency": 1
+      }
+    },
+    {
+      "id": "frg_lane2",
+      "type": "TrafficPool",
+      "label": "Auto Corsia 2",
+      "x": 96,
+      "y": 112,
+      "color": 7,
+      "spriteSlot": 2,
+      "params": {
+        "speed": 4,
+        "pattern": "lane_scroll",
+        "frequency": 1
+      }
+    },
+    {
+      "id": "frg_hud",
+      "type": "ScoreHUD",
+      "label": "HUD Corsie & Vite",
+      "x": 24,
+      "y": 50,
+      "color": 1,
+      "spriteSlot": 7,
+      "params": {
+        "hudRow": 0,
+        "initialLives": 3
+      }
+    }
+  ],
+  "rules": [
+    {
+      "id": "r_frg_hit",
+      "enabled": true,
+      "label": "Impatto Veicolo -> -1 Vita + Respawn",
+      "trigger": "on_collision_player_enemy",
+      "actions": [
+        {
+          "type": "subtract_life",
+          "value": 1
+        },
+        {
+          "type": "play_sfx",
+          "sfxKind": "explosion"
+        },
+        {
+          "type": "respawn_player"
+        }
+      ]
+    },
+    {
+      "id": "r_frg_goal",
+      "enabled": true,
+      "label": "Arrivo Meta -> +100 pt + Blip",
+      "trigger": "on_reach_goal",
+      "actions": [
+        {
+          "type": "add_score",
+          "value": 100
+        },
+        {
+          "type": "play_sfx",
+          "sfxKind": "blip"
+        },
+        {
+          "type": "respawn_player"
+        }
+      ]
+    }
+  ],
+  "assets": [],
+  "levels": [
+    {
+      "id": "frg-road-1",
+      "name": "Autostrada & Fiume",
+      "width": 40,
+      "height": 25
+    }
+  ],
+  "audio": [
+    {
+      "id": "frg-sfx",
+      "name": "Salto Blip",
+      "kind": "sfx",
+      "preset": "blip",
+      "trigger": "on_reach_goal"
+    }
+  ],
+  "credits": [
+    {
+      "author": "C64GameEngine",
+      "role": "Preset Manifest R6.1",
+      "license": "CC0"
+    }
+  ]
+}

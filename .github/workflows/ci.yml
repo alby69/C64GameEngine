@@ -1,0 +1,59 @@
+name: CI Unificata C64GameEngine
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  python-and-e2e:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.10", "3.11", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Installa dipendenze Python
+        run: pip install -e ".[dev]"
+      - name: Controllo stile Ruff
+        run: ruff check src tests examples scripts
+      - name: Suite pytest + coverage + E2E 6502 + GameAPI Engine
+        run: pytest -v --cov=c64lib --cov-report=term-missing
+
+  studio-web-and-parity:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Installa c64lib Python per test parita
+        run: pip install -e "."
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+      - name: Installa dipendenze Node
+        run: npm ci
+      - name: Typecheck TypeScript
+        run: npm run lint
+      - name: Test Runtime, Parita ACME/SID/Blockly, Ibrido Pyodide e Fase E
+        run: npm run test:ts
+      - name: Build produzione Studio Vite
+        run: npm run build
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Valida docker-compose.yml
+        run: docker compose config --quiet
+      - name: Build immagine dev Python
+        run: docker build --target dev -t c64gameengine-dev:ci .
+      - name: Esegui pytest nel container
+        run: docker run --rm c64gameengine-dev:ci pytest -v
+      - name: Build immagine statica web Nginx
+        run: docker build --target web -t c64gameengine-web:ci .
