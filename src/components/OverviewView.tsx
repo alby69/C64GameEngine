@@ -31,13 +31,12 @@ export function OverviewView({
   const docCount = files.filter((f) => f.language === 'markdown').length;
   const totalLines = files.reduce((acc, f) => acc + f.content.split('\n').length, 0);
 
-  const gitCommands = `unzip c64lib-github-repo.zip
-cd c64lib
-git init -b main
+  const gitCommands = `git clone https://github.com/alby69/C64GameEngine.git
+cd C64GameEngine
+# Estrai qui i file aggiornati di c64lib-github-repo.zip, poi:
 git add .
 git commit -m "feat: C64GameEngine + c64lib Studio unificato"
-git remote add origin https://github.com/<tuo-utente>/C64GameEngine.git
-git push -u origin main`;
+git push origin main`;
 
   const handleCopyGit = async () => {
     await navigator.clipboard.writeText(gitCommands);
@@ -59,7 +58,7 @@ git push -u origin main`;
       <section className="flex flex-col gap-6 border-b border-line pb-8 lg:flex-row lg:items-end lg:justify-between">
         <div className="max-w-2xl space-y-3">
           <p className="text-sm font-medium text-ink-muted">
-            C64GameEngine · c64lib v0.5.0 · Studio IDE v0.8.0 · Target MOS 6502
+            C64GameEngine · c64lib v0.4.0 · Studio IDE v0.8.0 · Target MOS 6502
           </p>
           <h1 className="text-3xl font-semibold tracking-tight text-ink sm:text-4xl">
             Ambiente unificato C64GameEngine &amp; c64lib
@@ -196,8 +195,8 @@ git push -u origin main`;
         </div>
         <div className="rounded-xl border border-line bg-surface p-5">
           <p className="text-xs font-medium text-ink-muted">Test suite &amp; coverage</p>
-          <p className="mt-2 font-mono text-2xl font-semibold text-ink tabular-nums">89.2%</p>
-          <p className="mt-1 text-xs text-ink-muted tabular-nums">28/28 test + emulatore E2E</p>
+          <p className="mt-2 font-mono text-2xl font-semibold text-ink tabular-nums">32 + 16</p>
+          <p className="mt-1 text-xs text-ink-muted tabular-nums">test Python/E2E + TS/parità (89.2% cov)</p>
         </div>
         <div className="rounded-xl border border-line bg-surface p-5">
           <p className="text-xs font-medium text-ink-muted">Moduli Python</p>
@@ -291,7 +290,7 @@ git push -u origin main`;
             </table>
           </div>
           <div className="border-t border-line bg-canvas px-5 py-3 text-xs text-ink-muted">
-            Copertura baseline iniziale v10 in tabella; suite v0.4.0 attuale a <span className="font-mono text-ink">89.2%</span> (28/28 test verdi con <code className="font-mono text-ink">Mini6502Emulator</code>).
+            Copertura baseline iniziale in tabella; suite unificata attuale con <span className="font-mono text-ink">32</span> test Python (cov. <span className="font-mono text-ink">89.2%+</span>) e <span className="font-mono text-ink">16</span> test TypeScript/parità con <code className="font-mono text-ink">Mini6502Emulator</code>.
           </div>
         </section>
 
@@ -315,7 +314,7 @@ git push -u origin main`;
               Lo ZIP include <code className="font-mono text-ink">README.md</code>,{' '}
               <code className="font-mono text-ink">ROADMAP.md</code>, corso didattico in{' '}
               <code className="font-mono text-ink">docs/</code>, Docker multi-stage e package
-              Python v0.4.0.
+              Python <code className="font-mono text-ink">c64lib</code>.
             </p>
             <pre className="studio-scroll overflow-x-auto rounded-lg bg-code-bg p-4 font-mono text-xs leading-relaxed text-code-ink">
               <code>{gitCommands}</code>
@@ -324,7 +323,7 @@ git push -u origin main`;
 
           <div className="border-t border-line pt-4 space-y-1.5 text-xs text-ink-muted">
             <p className="font-medium text-ink mb-2">Stato unificazione C64GameEngine (Completato)</p>
-            <p>· Fase A: Engine 20 moduli ACME, 8 giochi, GameAPI</p>
+            <p>· Fase A: Engine 21 moduli ACME, 8 giochi, GameAPI</p>
             <p>· Fase B: Assembler browser + Monitor 6502 VIC-II reale</p>
             <p>· Fase C: SID Studio 3 voci &amp; Visual Blocks</p>
             <p>· Fase D: Compilatore ibrido Pyodide WASM + Server</p>

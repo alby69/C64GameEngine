@@ -179,7 +179,8 @@ Una volta avviato su VICE (`x64sc -autostart dist/star_runner.prg`), prova quest
 
 ## Complimenti!
 
-Hai completato l'intero percorso da zero fino a un vero eseguibile Commodore 64 multipiattaforma. Per continuare a lavorare comodamente consulta:
+Hai completato l'intero percorso da zero fino a un vero eseguibile Commodore 64 multipiattaforma. Puoi testare subito `star_runner.py` nell'**IDE Python → Esegui nel Monitor 6502**, ispezionarlo da Python con `GameAPI` (`tests/test_game_api_and_engine.py`) o esplorare gli **8 giochi ACME** già inclusi in `games/`. Per continuare consulta:
 - [Appendice A — Riferimento rapido API](06-api-reference.md)
 - [Appendice B — Test, emulatore e coverage](07-build-ci-e-coverage.md)
 - [Appendice C — Workflow con Docker](08-docker-workflow.md)
+- [Appendice D — Studio IDE, PNG & Gestione GitHub](09-studio-ide-e-github.md)

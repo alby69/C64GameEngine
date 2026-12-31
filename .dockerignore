@@ -18,7 +18,6 @@ htmlcov/
 *.prg
 *.d64
 *.crt
-*.asm
 public/assets/aistudio/
 .DS_Store
 *.log

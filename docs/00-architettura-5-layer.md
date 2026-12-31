@@ -18,8 +18,8 @@ Ogni volta che scrivi un numero in un indirizzo come `$D020`, non stai salvando 
 Quando lanci un gioco con `RUN` su Commodore 64, succede una piccola magia:
 
 1. Il file `.prg` viene caricato in RAM partendo da **`$0801`**.
-2. I primi **12 byte** contengono un minuscolo programma BASIC (`10 SYS 2061`).
-3. Il BASIC salta automaticamente a **`$080D`** (che in decimale vale proprio **2061**) e cede il controllo al tuo codice macchina 6502!
+2. I primi **12 byte** contengono un minuscolo programma BASIC (`10 SYS 2061` nei binari generati da `c64lib`; i giochi ACME in `games/` usano spesso `* = $0801` / `!basic` con `SYS 2064`).
+3. Il BASIC salta automaticamente a **`$080D`** (`2061`, oppure `$0810` / `2064` nei giochi ACME) e cede il controllo al tuo codice macchina 6502! `parse_basic_sys_entry()` rileva entrambi automaticamente.
 
 | Zona di memoria | Indirizzi | A cosa serve |
 | :--- | :--- | :--- |
@@ -48,7 +48,8 @@ Layer 0: core        -> Byte/Word, istruzioni 6502, IfBlock, assembler, emulator
 
 Puoi usare solo ciò che ti serve:
 - Se vuoi imparare come funziona il processore, parti dal **Layer 0**.
-- Se vuoi creare subito un gioco, puoi usare il **Layer 4** sapendo però esattamente cosa genera sotto il cofano.
+- Se vuoi creare subito un gioco in Python, puoi usare il **Layer 4** sapendo però esattamente cosa genera sotto il cofano.
+- Se invece vuoi studiare o estendere codice **Assembly ACME nativo**, il repository include anche **`engine/`** (21 moduli condivisi definiti in `engine/modules.tsv`) e **8 giochi completi** in `games/`.
 
 ## 4. Mappa della Zero Page e della RAM alta di `c64lib`
 

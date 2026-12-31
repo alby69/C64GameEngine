@@ -29,7 +29,7 @@ import {
 } from './lib/projectArchive';
 import { exportRepositoryZip } from './lib/zipExport';
 
-const STORAGE_FILES_KEY = 'c64lib_repo_files_v9';
+const STORAGE_FILES_KEY = 'c64lib_repo_files_v10';
 const STORAGE_NOTES_KEY = 'c64lib_notebook_notes_v1';
 const STORAGE_ASSETS_KEY = 'c64lib_studio_assets_v1';
 

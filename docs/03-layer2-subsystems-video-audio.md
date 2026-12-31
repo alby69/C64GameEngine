@@ -85,6 +85,8 @@ tracker.init_chiptune()
 tracker.create_frame_irq_player(line=242)
 ```
 
+> **Scorciatoia visuale:** in **SID Studio** puoi comporre pattern a 3 voci, testarli dal vivo con WebAudio e gli 8 preset SFX, ed esportare direttamente il codice Python `SIDChiptuneTracker` o le tabelle ACME `music_player.asm` ([Guida 09](09-studio-ide-e-github.md)).
+
 ## 5. Vedere "a occhio nudo" quanta CPU consuma il tuo codice
 
 I programmatori C64 usano da quarant'anni un trucco geniale: cambiano il colore del bordo prima e dopo una routine pesante. Più è alta la fascia colorata sullo schermo, più cicli ha consumato quel pezzo di codice:

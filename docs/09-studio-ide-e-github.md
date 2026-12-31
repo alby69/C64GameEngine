@@ -12,7 +12,7 @@ Nell'IDE Python hai tre modalità selezionabili dalla barra in alto:
 | :--- | :--- | :--- |
 | **Auto (Ibrido)** *(Consigliata)* | Usa `/api/compile` (Python nativo su server locale) se attivo; se offline (es. GitHub Pages), passa automaticamente a **Pyodide WASM**. | Sempre |
 | **Server** | Usa esclusivamente Python 3 locale / Docker via `server.ts`. | Sviluppo locale ad alta velocità |
-| **Pyodide Browser** | Carica Python 3.12 WebAssembly + i 29 moduli di `c64lib` direttamente nel Web Worker del browser. | Ambienti statici senza backend |
+| **Pyodide Browser** | Carica Python 3.12 WebAssembly + i 29 file `src/c64lib/**/*.py` direttamente nel Web Worker del browser. | Ambienti statici senza backend |
 
 Dopo ogni compilazione riuscita puoi:
 - ispezionare il sorgente Assembly generato, il dump esadecimale del `.prg` (`$0801` con verifica `SYS 2061`/`SYS 2064`) e scaricare tutti gli artefatti (`.prg`, `.asm`, `.crt`, `.d64`);
@@ -38,34 +38,31 @@ Dopo ogni compilazione riuscita puoi:
 
 ---
 
-## 4. Quale repository GitHub tenere e quale archiviare/eliminare
+## 4. Gestione del repository GitHub (`alby69/C64GameEngine`)
 
-Con il merge tra `c64lib` e `C64GameEngine` hai oggi **un unico monorepo completo** che contiene sia la libreria Python `c64lib` sia l'engine ACME (`engine/`, `games/`) e lo Studio Web.
+Con il merge tra `c64lib` e `C64GameEngine` tutto vive oggi in **un unico monorepo** (`https://github.com/alby69/C64GameEngine`) che contiene la libreria Python `src/c64lib/`, l'engine ACME (`engine/`, `games/`), i test, Docker e C64GameEngine Studio.
 
-### Raccomandazione pratica
+### Regole importanti sui file tracciati (`.gitignore`)
 
-1. **Tieni `alby69/C64GameEngine` come repository principale unico**
-   - È già il tuo repository storico di riferimento per l'engine e i giochi (`https://github.com/alby69/C64GameEngine`).
-   - All'interno di `C64GameEngine` trovi già tutto: `src/c64lib/`, `engine/`, `games/`, `tests/`, `docs/`, `Dockerfile` e `.github/workflows/ci.yml`.
-   - Mantieni un solo flusso CI (`python-and-e2e`, `studio-web-and-parity`, `docker`) e un solo eventuale GitHub Pages.
+- `.gitignore` (e `.dockerignore`) ignorano solo i **binari compilati** (`dist/`, `build/`, `*.prg`, `*.d64`, `*.crt`) e le dipendenze/cache (`node_modules/`, `.venv/`, `__pycache__/`).
+- I sorgenti Assembly **`*.asm`** in `engine/` e `games/` **non vanno mai messi in `.gitignore`**, altrimenti `engine/engine.asm`, `engine/irq.asm` e i giochi sparirebbero alla sincronizzazione.
 
-2. **Cosa fare dell'altro repository (es. `alby69/c64lib` separato, se presente)**
-   - **Scelta consigliata — Archivia (Read-Only):** su GitHub vai su **Settings → General → Danger Zone → Archive this repository**, dopo aver aggiunto in cima al suo README un link verso `https://github.com/alby69/C64GameEngine`. Così non perdi lo storico dei commit né rompi eventuali link esterni.
-   - **Alternativa — Elimina:** se il secondo repo era solo una bozza sperimentale o un clone temporaneo senza utenti/fork, una volta verificato che il codice qui è già stato pushato su `C64GameEngine`, puoi eliminarlo da **Settings → General → Danger Zone → Delete this repository**.
+### Come mantenere sincronizzato `alby69/C64GameEngine`
 
-### Come sincronizzare questo progetto su `alby69/C64GameEngine`
-
-Puoi usare direttamente il pulsante **GitHub** in chat di Google AI Studio (oppure **Esporta ZIP GitHub** dalla barra superiore dell'app e poi i comandi qui sotto):
+1. **Un solo repository attivo su GitHub**: mantieni `alby69/C64GameEngine` come repository principale unico (archivia o rimuovi eventuali vecchi repo duplicati `c64lib` dopo aver verificato che `main` su `C64GameEngine` sia aggiornato).
+2. **Aggiornare `alby69/C64GameEngine` tramite Git (consigliato quando il repo esiste già)**:
+   Scarica lo ZIP dalla barra superiore dell'app (**ZIP GitHub**) o da AI Studio e aggiorna il clone locale del repository esistente:
 
 ```bash
-# Se parti dallo ZIP scaricato dall'app:
-unzip c64lib-github-repo.zip
-cd c64lib
-git init -b main
+git clone https://github.com/alby69/C64GameEngine.git
+cd C64GameEngine
+# Copia o estrai i file aggiornati dello ZIP dentro questa cartella, poi:
+git status
 git add .
-git commit -m "feat: C64GameEngine + c64lib Studio unificato (Fasi A-E)"
-git remote add origin https://github.com/alby69/C64GameEngine.git
-git push -u origin main
+git commit -m "chore: aggiorna C64GameEngine + Studio unificato"
+git push origin main
 ```
 
-> **Nota di sicurezza:** verifica con `git status` prima del push che non ci siano file `.env` con segreti locali (`.gitignore` li esclude già automaticamente, lasciando solo `.env.example`).
+3. **Se invece crei un repository nuovo**: usa il pannello GitHub di AI Studio o inizializza localmente con `git init -b main` e `git remote add origin https://github.com/alby69/C64GameEngine.git`.
+
+> **Nota di sicurezza:** verifica sempre con `git status` prima del push che non ci siano file `.env` con segreti locali (`.gitignore` li esclude automaticamente lasciando solo `.env.example`).

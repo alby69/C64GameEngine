@@ -6,17 +6,18 @@ export const DOCS_FILES: RepoFile[] = [
     language: 'markdown',
     group: 'docs',
     description: 'Indice del corso didattico completo: da zero al tuo primo gioco Commodore 64 con c64lib.',
-    content: `# Corso c64lib — Da zero al tuo primo gioco Commodore 64
+    content: `# Corso C64GameEngine & \`c64lib\` — Da zero al tuo primo gioco Commodore 64
 
 Benvenuto! Questa documentazione è scritta come un **percorso didattico passo passo**: non serve sapere già programmare in assembly 6502 né conoscere a memoria i registri del Commodore 64. Ogni capitolo introduce **un concetto alla volta**, spiega *perché* serve, mostra un esempio funzionante e ti prepara al passo successivo.
 
-Alla fine della **Lezione 5** avrai costruito, compilato e testato un piccolo gioco arcade completo chiamato **Star Runner 64**, esportabile su emulatore VICE, floppy \`.d64\` e cartuccia ROM \`.crt\`.
+Alla fine della **Lezione 5** avrai costruito, compilato e testato un piccolo gioco arcade completo chiamato **Star Runner 64**, esportabile su emulatore VICE, floppy \`.d64\` e cartuccia ROM \`.crt\`, e saprai usare anche gli **8 giochi nativi ACME** e gli strumenti visivi di **C64GameEngine Studio**.
 
 ## Che cosa ti serve per iniziare
 
-- **Python 3.10 o superiore** (tutta la libreria \`c64lib\` è scritta in Python puro, senza dipendenze esterne obbligatorie).
-- *(Opzionale)* **Docker**, se preferisci compilare e testare senza installare nulla sul computer ([Appendice C](08-docker-workflow.md)).
-- *(Opzionale)* L'emulatore **VICE (\`x64sc\`)** per giocare i tuoi file \`.prg\` su un vero Commodore 64 simulato — anche se puoi già verificarli direttamente da Python con \`Mini6502Emulator\`.
+- **Opzione più veloce (zero installazioni)**: apri **C64GameEngine Studio** nel browser (\`npm run dev\` o build statica con **Pyodide WebAssembly**), compila gli script Python in \`.prg\` e provali subito nel **Monitor 6502 + VIC-II** reale o con gli **8 giochi nativi** in \`games/\`.
+- **In locale con Python 3.10 o superiore**: tutta la libreria \`c64lib\` è scritta in Python puro, senza dipendenze esterne obbligatorie.
+- *(Opzionale)* **Docker**, se preferisci compilare e testare (\`acme\`, \`cc65\`, \`pytest\`, Studio statico Nginx e VICE/noVNC) senza installare nulla ([Appendice C](08-docker-workflow.md)).
+- *(Opzionale)* L'emulatore **VICE (\`x64sc\`)** per provare i file \`.prg\`, \`.crt\` e \`.d64\` fuori dal browser — oltre a \`Mini6502Emulator\` già integrato in Python.
 
 Per installare il progetto in modalità sviluppo dal repository locale:
 
@@ -30,7 +31,7 @@ pip install -e ".[dev]"
 
 | Lezione | Cosa costruirai / imparerai | Livello |
 | :--- | :--- | :--- |
-| [Lezione 0 — Capire il C64 e i 5 layer](00-architettura-5-layer.md) | Come funziona un C64 (RAM, CPU, VIC-II, SID, joystick) e la mappa della memoria | Basi |
+| [Lezione 0 — Capire il C64 e i 5 layer](00-architettura-5-layer.md) | Come funziona un C64 (RAM, CPU, VIC-II, SID, joystick), stub \`SYS\` e mappa della memoria | Basi |
 | [Lezione 1 — Pensare in 6502](01-layer0-core-6502.md) | Byte, Word, istruzioni, \`IfBlock\`, dati, linter, cicli PAL, compilazione \`.prg\` e test E2E | Layer 0 |
 | [Lezione 2 — Colori e joystick](02-layer1-hardware-driver.md) | Scrivere nello schermo, allocare la Zero Page senza collisioni e leggere il joystick | Layer 1 |
 | [Lezione 3 — Grafica fluida, musica ed effetti](03-layer2-subsystems-video-audio.md) | Double buffer, scorrimento morbido, Color RAM, SFX, tracker SID multi-nota e Raster IRQ | Layer 2 |
@@ -41,7 +42,7 @@ pip install -e ".[dev]"
 
 | Appendice | Quando consultarla |
 | :--- | :--- |
-| [Appendice A — Riferimento rapido API (v0.5.0)](06-api-reference.md) | Classi Python \`c64lib\`, \`GameAPI\` e moduli Assembly 6502 \`engine/\` |
+| [Appendice A — Riferimento rapido API](06-api-reference.md) | Classi Python \`c64lib\`, \`GameAPI\`, 21 moduli ACME \`engine/\` e moduli Web Studio |
 | [Appendice B — Test, emulatore, CI e coverage](07-build-ci-e-coverage.md) | Suite unificata da 32 test Python + 16 test TypeScript/parità e CI |
 | [Appendice C — Workflow con Docker](08-docker-workflow.md) | Container per \`acme\`, \`cc65\`, \`pytest\`, Studio statico e VICE/noVNC |
 | [Appendice D — Studio IDE, PNG & Gestione GitHub](09-studio-ide-e-github.md) | Guida a IDE ibrido (Pyodide/Server), Monitor 6502, SID, Blocks, PNG e GitHub |
@@ -75,8 +76,8 @@ Ogni volta che scrivi un numero in un indirizzo come \`$D020\`, non stai salvand
 Quando lanci un gioco con \`RUN\` su Commodore 64, succede una piccola magia:
 
 1. Il file \`.prg\` viene caricato in RAM partendo da **\`$0801\`**.
-2. I primi **12 byte** contengono un minuscolo programma BASIC (\`10 SYS 2061\`).
-3. Il BASIC salta automaticamente a **\`$080D\`** (che in decimale vale proprio **2061**) e cede il controllo al tuo codice macchina 6502!
+2. I primi **12 byte** contengono un minuscolo programma BASIC (\`10 SYS 2061\` nei binari generati da \`c64lib\`; i giochi ACME in \`games/\` usano spesso \`* = $0801\` / \`!basic\` con \`SYS 2064\`).
+3. Il BASIC salta automaticamente a **\`$080D\`** (\`2061\`, oppure \`$0810\` / \`2064\` nei giochi ACME) e cede il controllo al tuo codice macchina 6502! \`parse_basic_sys_entry()\` rileva entrambi automaticamente.
 
 | Zona di memoria | Indirizzi | A cosa serve |
 | :--- | :--- | :--- |
@@ -105,7 +106,8 @@ Layer 0: core        -> Byte/Word, istruzioni 6502, IfBlock, assembler, emulator
 
 Puoi usare solo ciò che ti serve:
 - Se vuoi imparare come funziona il processore, parti dal **Layer 0**.
-- Se vuoi creare subito un gioco, puoi usare il **Layer 4** sapendo però esattamente cosa genera sotto il cofano.
+- Se vuoi creare subito un gioco in Python, puoi usare il **Layer 4** sapendo però esattamente cosa genera sotto il cofano.
+- Se invece vuoi studiare o estendere codice **Assembly ACME nativo**, il repository include anche **\`engine/\`** (21 moduli condivisi definiti in \`engine/modules.tsv\`) e **8 giochi completi** in \`games/\`.
 
 ## 4. Mappa della Zero Page e della RAM alta di \`c64lib\`
 
@@ -235,12 +237,13 @@ L'assemblatore interno emette \`.byte $01, $02, $04, $08\`, mentre l'esportatore
 \`Simple6502Assembler\` conosce tutti i **151 opcode legali** del MOS 6502 e genera direttamente il file eseguibile \`.prg\` con load address \`$0801\` e stub \`10 SYS 2061\`. Puoi persino **provarlo subito in Python** senza uscire dal terminale:
 
 \`\`\`python
-from c64lib.core import Mini6502Emulator
+from c64lib.core import Mini6502Emulator, parse_basic_sys_entry
 
 prg_bytes = Simple6502Assembler(builder).assemble_bytes()
+print(hex(parse_basic_sys_entry(prg_bytes)))  # 0x80d (rileva anche SYS 2064 / raw)
 
 emu = Mini6502Emulator()
-entry_pc = emu.load_prg(prg_bytes)  # Rileva automaticamente SYS 2061!
+entry_pc = emu.load_prg(prg_bytes)  # Usa parse_basic_sys_entry() internamente!
 emu.run(max_instructions=200)
 
 print(f"Avviato da PC={entry_pc}, fermato per: {emu.halt_reason}")
@@ -477,6 +480,8 @@ tracker.init_chiptune()
 tracker.create_frame_irq_player(line=242)
 \`\`\`
 
+> **Scorciatoia visuale:** in **SID Studio** puoi comporre pattern a 3 voci, testarli dal vivo con WebAudio e gli 8 preset SFX, ed esportare direttamente il codice Python \`SIDChiptuneTracker\` o le tabelle ACME \`music_player.asm\` ([Guida 09](09-studio-ide-e-github.md)).
+
 ## 5. Vedere "a occhio nudo" quanta CPU consuma il tuo codice
 
 I programmatori C64 usano da quarant'anni un trucco geniale: cambiano il colore del bordo prima e dopo una routine pesante. Più è alta la fascia colorata sullo schermo, più cicli ha consumato quel pezzo di codice:
@@ -536,7 +541,7 @@ sprite_bytes = SpriteAssetImporter.from_json(nave_json)  # esattamente 64 byte!
 SpriteAssetImporter.emit_sprite_data_block(builder, "spr_nave", sprite_bytes)
 \`\`\`
 
-Per convertire colori RGB qualsiasi nei 16 colori ufficiali del C64 sono disponibili anche \`C64_PALETTE\` e \`rgb_to_c64_color(r, g, b)\`.
+Per convertire colori RGB qualsiasi nei 16 colori ufficiali del C64 sono disponibili anche \`C64_PALETTE\` e \`rgb_to_c64_color(r, g, b)\`. Nel browser, **SpritePad** e **CharPad** offrono inoltre il pulsante **Importa PNG** (\`pngToC64.ts\`) con quantizzazione automatica sulla palette VIC-II Pepto ([Guida 09](09-studio-ide-e-github.md)).
 
 ## 2. Risparmiare spazio con la compressione RLE
 
@@ -793,20 +798,21 @@ Una volta avviato su VICE (\`x64sc -autostart dist/star_runner.prg\`), prova que
 
 ## Complimenti!
 
-Hai completato l'intero percorso da zero fino a un vero eseguibile Commodore 64 multipiattaforma. Per continuare a lavorare comodamente consulta:
+Hai completato l'intero percorso da zero fino a un vero eseguibile Commodore 64 multipiattaforma. Puoi testare subito \`star_runner.py\` nell'**IDE Python → Esegui nel Monitor 6502**, ispezionarlo da Python con \`GameAPI\` (\`tests/test_game_api_and_engine.py\`) o esplorare gli **8 giochi ACME** già inclusi in \`games/\`. Per continuare consulta:
 - [Appendice A — Riferimento rapido API](06-api-reference.md)
 - [Appendice B — Test, emulatore e coverage](07-build-ci-e-coverage.md)
 - [Appendice C — Workflow con Docker](08-docker-workflow.md)
+- [Appendice D — Studio IDE, PNG & Gestione GitHub](09-studio-ide-e-github.md)
 `,
   },
   {
     path: 'docs/06-api-reference.md',
     language: 'markdown',
     group: 'docs',
-    description: 'Appendice A: dizionario rapido di tutte le classi pubbliche di C64GameEngine / c64lib v0.5.0.',
-    content: `# Appendice A — Riferimento rapido API (C64GameEngine / c64lib v0.5.0)
+    description: 'Appendice A: dizionario rapido di tutte le classi Python di c64lib, dei 21 moduli ACME e di Studio.',
+    content: `# Appendice A — Riferimento rapido API (\`C64GameEngine\` / \`c64lib\`)
 
-Tieni questa scheda aperta mentre programmi per ritrovare subito i nomi delle classi e il loro ruolo nei 5 layer.
+Tieni questa scheda aperta mentre programmi per ritrovare subito i nomi delle classi Python, dei moduli Assembly ACME e dei moduli di Studio.
 
 ## Layer 0 — \`c64lib.core\`
 
@@ -843,10 +849,14 @@ Tieni questa scheda aperta mentre programmi per ritrovare subito i nomi delle cl
 
 - \`GameStateManager\`, \`BoundedScoreManager\`, \`LivesManager\`, \`Sprite\`, \`SpriteMultiplexerManager\`, \`TileCollisionDetector\`, \`EnemyAIManager\`, \`BulletPoolManager\`, \`ItemPickupEngine\`, \`HighScoreTable\`, \`C64Game\`, \`GameAPI\`.
 
-## Engine Assembly ACME (\`engine/\`) & Studio Web (\`src/lib/\`)
+## Engine Assembly ACME (\`engine/\`) & Giochi (\`games/\`)
 
-- **20 moduli ACME (\`engine/modules.tsv\`)** + **8 giochi completi (\`games/\`)**.
-- \`hybridPythonRunner.ts\` + \`public/pyodide-worker.mjs\`, \`acmeAssembler.ts\`, \`c64Emulator.ts\`, \`pngToC64.ts\`, \`projectArchive.ts\`.
+- **21 moduli ACME definiti in \`engine/modules.tsv\`** (25 file totali con \`engine.asm\`, \`engine_deps.inc\`, \`c64hw.inc\`, \`modules.tsv\`): \`boot.asm\`, \`vic_driver.asm\`, \`sid_driver.asm\`, \`sprite_mgr.asm\` (alias \`spr_*\`), \`input.asm\`, \`text.asm\`, \`math.asm\`, \`irq.asm\` (\`$036E–$0371\`), \`sprite_mux.asm\`, \`tilemap.asm\`, \`collision.asm\`, \`music_player.asm\`, \`raster_lanes.asm\`, \`tile_collision_ext.asm\`, \`object_pool.asm\`, \`platformer_physics.asm\`, \`platformer_player.asm\`, \`grid_utils.asm\`, \`macros.inc\`, \`engine_api.inc\`, \`c64assert.inc\`.
+- **8 giochi completi (\`games/\`)**: \`asteroids\`, \`caverne\`, \`donkey-kong\`, \`f1\`, \`frog\`, \`hello\`, \`pipe-mania\`, \`space-invaders\`.
+
+## Moduli Web Studio (\`src/lib/\`, \`src/data/\`)
+
+- \`toolRegistry.ts\` (13 strumenti), \`hybridPythonRunner.ts\` + \`c64libPyBundle.ts\` + \`public/pyodide-worker.mjs\`, \`acmeAssembler.ts\`, \`c64Emulator.ts\`, \`sidAudio.ts\`, \`blocklyCatalog.ts\`, \`pngToC64.ts\`, \`projectArchive.ts\`.
 `,
   },
   {
@@ -857,14 +867,20 @@ Tieni questa scheda aperta mentre programmi per ritrovare subito i nomi delle cl
     content: `# Appendice B — Test, emulatore, CI e coverage
 
 \`\`\`bash
-# 32 test Python (layer 0–4, E2E 6502 e GameAPI su engine ACME)
+# 32 test Python su 7 file (layer 0–4, E2E 6502 e GameAPI su engine ACME)
 pytest -v --cov=c64lib --cov-report=term-missing
 
-# 16 test TypeScript (8 giochi ACME, parità Python<->TS, SID, Blockly, Pyodide, PNG, Archivio)
+# 16 test TypeScript su 4 file in tests/ts/ (8 giochi ACME, parità Python<->TS, SID, Blockly, Pyodide, PNG, Archivio)
 npm run test:ts
+
+# Verifica rapida sola parità ACME <-> runtime TypeScript
+npm run verify:acme-parity
 
 # Verifica statica TypeScript e build produzione Vite
 npm run lint && npm run build
+
+# Rigenera engine_deps.inc e doc moduli dopo modifiche a engine/modules.tsv
+./tools/gen_deps.sh && ./tools/gen_docs.sh
 \`\`\`
 
 La pipeline \`.github/workflows/ci.yml\` esegue in automatico **\`python-and-e2e\`**, **\`studio-web-and-parity\`** e **\`docker\`** ad ogni push su \`main\`.
@@ -879,7 +895,7 @@ La pipeline \`.github/workflows/ci.yml\` esegue in automatico **\`python-and-e2e
 
 \`\`\`bash
 docker compose run --rm build                # Compila PRG, CRT, D64 in ./dist
-docker compose run --rm test                 # Esegue i 32 test Python con coverage
+docker compose run --rm test                 # Esegue i 32 test Python (incluso engine/ e games/)
 docker compose run --rm lint                 # Controllo stile ruff
 docker compose --profile tools run --rm shell
 docker compose --profile web up --build web  # Studio offline (Nginx + Pyodide) su :8080
@@ -898,17 +914,18 @@ Usa \`make build\`, \`make test\`, \`make e2e\`, \`make lint\`, \`make shell\`, 
 ## 1. Modalità ibrida Python (\`Auto / Server / Pyodide\`)
 
 - **Auto (Ibrido)**: usa \`/api/compile\` quando il server locale è attivo e passa automaticamente a **Pyodide WebAssembly** negli hosting statici (es. GitHub Pages).
-- **Server / Pyodide Browser**: selezionabili direttamente dalla barra dell'IDE.
+- **Server / Pyodide Browser**: selezionabili direttamente dalla barra dell'IDE (29 file \`src/c64lib/**/*.py\`).
 
 ## 2. Import PNG & Archivio \`.c64studio.json\`
 
 - **SpritePad & CharPad → Importa PNG**: converte immagini PNG sulla palette VIC-II Pepto in sprite \`24×21\` / \`12×21\` o glifi \`8×8\`.
 - **Panoramica → Salva \`.c64studio.json\` / Importa Progetto**: salva e ripristina l'intero stato grafico e gli script personalizzati in un unico file portabile.
 
-## 3. Quale repository GitHub tenere e quale archiviare/eliminare
+## 3. Gestione del repository GitHub (\`alby69/C64GameEngine\`)
 
-1. **Tieni \`alby69/C64GameEngine\`** come unico monorepo ufficiale (contiene \`src/c64lib/\`, \`engine/\`, \`games/\`, Studio Web, Docker e CI unificata).
-2. **Archivia o elimina l'eventuale secondo repo \`c64lib\`**: dopo aver verificato il push completo su \`C64GameEngine\`, archivia il vecchio repo in *Settings → Danger Zone → Archive this repository* (oppure eliminalo se era una bozza temporanea).
+1. **Un solo monorepo ufficiale**: \`alby69/C64GameEngine\` contiene \`src/c64lib/\`, \`engine/\`, \`games/\`, Studio Web, Docker e CI unificata.
+2. **Regola \`.gitignore\`**: escludere solo i binari compilati (\`dist/\`, \`build/\`, \`*.prg\`, \`*.d64\`, \`*.crt\`), mai \`*.asm\`, così \`engine/*.asm\` e \`games/*/*.asm\` restano tracciati.
+3. **Aggiornamento da ZIP esportato**: clona \`https://github.com/alby69/C64GameEngine.git\`, estrai i file aggiornati dello ZIP e fai commit/push su \`main\`.
 `,
   },
   {
@@ -921,7 +938,7 @@ Usa \`make build\`, \`make test\`, \`make e2e\`, \`make lint\`, \`make shell\`, 
 - **Stato:** Completato (Fasi A–E implementate)
 - **Data:** 2026-12-31
 
-Unifica \`c64lib\` (Python 5 layer + asset/storage toolchain) con \`alby69/C64GameEngine\` (20 moduli ACME, 8 giochi, Monitor 6502, SID Studio, Blockly, Pyodide WASM offline, PNG converter, archivio \`.c64studio.json\` e CI unificata) in un solo monorepo \`alby69/C64GameEngine\`.
+Unifica \`c64lib\` (Python 5 layer + asset/storage toolchain) con \`alby69/C64GameEngine\` (**21 moduli ACME** in \`engine/modules.tsv\`, 8 giochi, Monitor 6502, SID Studio, Blockly, Pyodide WASM offline, PNG converter, archivio \`.c64studio.json\`, integrità sorgenti \`*.asm\` e CI unificata) in un solo monorepo \`alby69/C64GameEngine\`.
 `,
   },
 ];

@@ -1,6 +1,6 @@
-# Appendice A — Riferimento rapido API (C64GameEngine / c64lib v0.5.0)
+# Appendice A — Riferimento rapido API (`C64GameEngine` / `c64lib`)
 
-Tieni questa scheda aperta mentre programmi per ritrovare subito i nomi delle classi e il loro ruolo nei 5 layer.
+Tieni questa scheda aperta mentre programmi per ritrovare subito i nomi delle classi Python, dei moduli Assembly ACME e dei moduli di Studio.
 
 ## Layer 0 — `c64lib.core`
 
@@ -54,11 +54,15 @@ Tieni questa scheda aperta mentre programmi per ritrovare subito i nomi delle cl
 
 ## Engine Assembly ACME (`engine/`) & Giochi (`games/`)
 
-- **20 moduli ACME (`engine/modules.tsv`)**: `vic.asm`, `input.asm` (`input_read_joy` / `INPUT_JOY`), `sprite_mgr.asm` (`sprite_move`, `sprite_set_frame`, `sprite_set_color`, `sprite_enable`), `sid_sfx.asm`, `music_player.asm`, `irq.asm` (`$036E–$0371`), `collision.asm`, `screen.asm`, `hud.asm`, ecc.
+- **21 moduli ACME definiti in `engine/modules.tsv`** (25 file totali in `engine/` inclusi `engine.asm`, `engine_deps.inc`, `c64hw.inc`, `modules.tsv`):
+  - **CORE sempre inclusi**: `boot.asm` (`engine_start`), `vic_driver.asm` (`vic_init`, `vic_set_colors`), `sid_driver.asm` (`sid_init`, `sid_play_sfx`), `sprite_mgr.asm` (`sprite_move`, `sprite_set_frame`, `sprite_set_color`, `sprite_enable` e alias `spr_*`), `input.asm` (`input_poll`, `input_read_joy`, `INPUT_JOY`), `text.asm` (`text_print`, `text_print_bcd`), `math.asm` (`math_mul8`, `math_rand`), `macros.inc` (`+set_ptr`, `+frame_loop`, `+set_raster_hook`).
+  - **Moduli opt-in (`ENGINE_USE_*`)**: `irq.asm` (`irq_init`, `irq_register`, `irq_handler` su `$036E–$0371`), `sprite_mux.asm`, `tilemap.asm`, `collision.asm`, `music_player.asm` (`mus_init`, `mus_start`, `mus_tick`), `raster_lanes.asm`, `tile_collision_ext.asm`, `object_pool.asm`, `platformer_physics.asm`, `platformer_player.asm`, `engine_api.inc`, `c64assert.inc`, `grid_utils.asm`.
 - **8 giochi completi (`games/`)**: `asteroids`, `caverne`, `donkey-kong`, `f1`, `frog`, `hello`, `pipe-mania`, `space-invaders`.
 
-## Moduli Web Studio (`src/lib/`, `src/utils/`)
+## Moduli Web Studio (`src/lib/`, `src/data/`)
 
-- `hybridPythonRunner.ts` + `public/pyodide-worker.mjs`: orchestrazione Python `auto` / `server` / `pyodide`.
-- `acmeAssembler.ts` + `c64Emulator.ts`: assemblaggio ACME ed emulazione CPU 6502 + VIC-II in browser.
+- `toolRegistry.ts`: registro estendibile dei **13 strumenti** della UI Studio (`registerStudioTool()`).
+- `hybridPythonRunner.ts` + `c64libPyBundle.ts` + `public/pyodide-worker.mjs`: orchestrazione Python `auto` / `server` / `pyodide` (29 file `src/c64lib/**/*.py`).
+- `acmeAssembler.ts` + `acmeErrorTranslator.ts` + `c64Emulator.ts`: assemblaggio ACME ed emulazione CPU 6502 + VIC-II in browser (`parseBasicSysEntry`).
+- `sidAudio.ts` + `blocklyCatalog.ts`: sintetizzatore WebAudio SID a 3 voci / 8 preset SFX e catalogo Visual Blocks (export Python + ACME).
 - `pngToC64.ts` (`rgbaToSpriteAsset`, `rgbaToCharGlyphs`) & `projectArchive.ts` (`.c64studio.json`).

@@ -31,7 +31,7 @@ sprite_bytes = SpriteAssetImporter.from_json(nave_json)  # esattamente 64 byte!
 SpriteAssetImporter.emit_sprite_data_block(builder, "spr_nave", sprite_bytes)
 ```
 
-Per convertire colori RGB qualsiasi nei 16 colori ufficiali del C64 sono disponibili anche `C64_PALETTE` e `rgb_to_c64_color(r, g, b)`.
+Per convertire colori RGB qualsiasi nei 16 colori ufficiali del C64 sono disponibili anche `C64_PALETTE` e `rgb_to_c64_color(r, g, b)`. Nel browser, **SpritePad** e **CharPad** offrono inoltre il pulsante **Importa PNG** (`pngToC64.ts`) con quantizzazione automatica sulla palette VIC-II Pepto ([Guida 09](09-studio-ide-e-github.md)).
 
 ## 2. Risparmiare spazio con la compressione RLE
 

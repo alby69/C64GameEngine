@@ -1,14 +1,15 @@
-# Corso c64lib — Da zero al tuo primo gioco Commodore 64
+# Corso C64GameEngine & `c64lib` — Da zero al tuo primo gioco Commodore 64
 
 Benvenuto! Questa documentazione è scritta come un **percorso didattico passo passo**: non serve sapere già programmare in assembly 6502 né conoscere a memoria i registri del Commodore 64. Ogni capitolo introduce **un concetto alla volta**, spiega *perché* serve, mostra un esempio funzionante e ti prepara al passo successivo.
 
-Alla fine della **Lezione 5** avrai costruito, compilato e testato un piccolo gioco arcade completo chiamato **Star Runner 64**, esportabile su emulatore VICE, floppy `.d64` e cartuccia ROM `.crt`.
+Alla fine della **Lezione 5** avrai costruito, compilato e testato un piccolo gioco arcade completo chiamato **Star Runner 64**, esportabile su emulatore VICE, floppy `.d64` e cartuccia ROM `.crt`, e saprai usare anche gli **8 giochi nativi ACME** e gli strumenti visivi di **C64GameEngine Studio**.
 
 ## Che cosa ti serve per iniziare
 
-- **Python 3.10 o superiore** (tutta la libreria `c64lib` è scritta in Python puro, senza dipendenze esterne obbligatorie).
-- *(Opzionale)* **Docker**, se preferisci compilare e testare senza installare nulla sul computer ([Appendice C](08-docker-workflow.md)).
-- *(Opzionale)* L'emulatore **VICE (`x64sc`)** per giocare i tuoi file `.prg` su un vero Commodore 64 simulato — anche se puoi già verificarli direttamente da Python con `Mini6502Emulator`.
+- **Opzione più veloce (zero installazioni)**: apri **C64GameEngine Studio** nel browser (`npm run dev` o build statica con **Pyodide WebAssembly**), compila gli script Python in `.prg` e provali subito nel **Monitor 6502 + VIC-II** reale o con gli **8 giochi nativi** in `games/`.
+- **In locale con Python 3.10 o superiore**: tutta la libreria `c64lib` è scritta in Python puro, senza dipendenze esterne obbligatorie.
+- *(Opzionale)* **Docker**, se preferisci compilare e testare (`acme`, `cc65`, `pytest`, Studio statico Nginx e VICE/noVNC) senza installare nulla ([Appendice C](08-docker-workflow.md)).
+- *(Opzionale)* L'emulatore **VICE (`x64sc`)** per provare i file `.prg`, `.crt` e `.d64` fuori dal browser — oltre a `Mini6502Emulator` già integrato in Python.
 
 Per installare il progetto in modalità sviluppo dal repository locale:
 
@@ -22,7 +23,7 @@ pip install -e ".[dev]"
 
 | Lezione | Cosa costruirai / imparerai | Livello |
 | :--- | :--- | :--- |
-| [Lezione 0 — Capire il C64 e i 5 layer](00-architettura-5-layer.md) | Come funziona un C64 (RAM, CPU, VIC-II, SID, joystick) e la mappa della memoria | Basi |
+| [Lezione 0 — Capire il C64 e i 5 layer](00-architettura-5-layer.md) | Come funziona un C64 (RAM, CPU, VIC-II, SID, joystick), stub `SYS` e mappa della memoria | Basi |
 | [Lezione 1 — Pensare in 6502](01-layer0-core-6502.md) | Byte, Word, istruzioni, `IfBlock`, dati, linter, cicli PAL, compilazione `.prg` e test E2E | Layer 0 |
 | [Lezione 2 — Colori e joystick](02-layer1-hardware-driver.md) | Scrivere nello schermo, allocare la Zero Page senza collisioni e leggere il joystick | Layer 1 |
 | [Lezione 3 — Grafica fluida, musica ed effetti](03-layer2-subsystems-video-audio.md) | Double buffer, scorrimento morbido, Color RAM, SFX, tracker SID multi-nota e Raster IRQ | Layer 2 |
@@ -33,7 +34,7 @@ pip install -e ".[dev]"
 
 | Appendice | Quando consultarla |
 | :--- | :--- |
-| [Appendice A — Riferimento rapido API (v0.5.0)](06-api-reference.md) | Classi Python `c64lib`, `GameAPI` e moduli Assembly 6502 `engine/` |
+| [Appendice A — Riferimento rapido API](06-api-reference.md) | Classi Python `c64lib`, `GameAPI`, 21 moduli ACME `engine/` e moduli Web Studio |
 | [Appendice B — Test, emulatore, CI e coverage](07-build-ci-e-coverage.md) | Suite unificata da 32 test Python + 16 test TypeScript/parità e CI |
 | [Appendice C — Workflow con Docker](08-docker-workflow.md) | Container per `acme`, `cc65`, `pytest`, Studio statico e VICE/noVNC |
 | [Appendice D — Studio IDE, PNG & Gestione GitHub](09-studio-ide-e-github.md) | Guida a IDE ibrido (Pyodide/Server), Monitor 6502, SID, Blocks, PNG e GitHub |

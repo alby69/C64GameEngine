@@ -95,7 +95,7 @@ lines = [
     "| Passaggio indirizzo 16 bit nei registri (ABI nuova) | `A` = byte basso (`<addr`), `X` = byte alto (`>addr`). Le routine storiche (`text_print`, `mus_init`, ecc.) mantengono la loro firma documentata per compatibilità binaria. |",
     "| Alias uniformi sprite (`spr_*`) | `spr_init`, `spr_alloc`, `spr_free`, `spr_move`, `spr_set_msb`, `spr_get_x`, `spr_enable`, `spr_disable`, `spr_hide_all`, `spr_set_color`, `spr_set_frame`, `spr_set_mcolor`, `spr_set_mcol_palette` puntano a zero byte di overhead alle rispettive `sprite_*`. |",
     "| Macro condivise (`engine/macros.inc`) | `+set_ptr addr, ZP_PTR2`, `+frame_loop label, update_fn, draw_fn`, `+set_raster_hook handler`. |",
-    "| Arbitro IRQ raster (`engine/irq.asm`) | `ENGINE_USE_IRQ = 1` unifica `$0314/$0315` (`$03A8-$03AB`) tra `sprite_mux` e `raster_lanes`. |",
+    "| Arbitro IRQ raster (`engine/irq.asm`) | `ENGINE_USE_IRQ = 1` unifica `$0314/$0315` (`$036E-$0371`) tra `sprite_mux` e `raster_lanes`. |",
     "| Budget memoria Engine | Zero Page `$02-$1F` (`30 B`), RAM assoluta `$0300-$03AB`. I giochi usano liberamente `$20-$7F`. |",
     "",
     "---",
@@ -115,7 +115,7 @@ lines = [
     "| `CIA1_PORT_A` / `CIA1_PORT_B` | `$DC00` / `$DC01` | Porte joystick e matrice tastiera |",
     "| `JOY_UP/DOWN/LEFT/RIGHT/FIRE` | `$01/$02/$04/$08/$10` | Maschere joystick (logica invertita) |",
     "| `ZP_PTR`, `ZP_PTR2`, `ZP_PTR3` | `$0F`, `$11`, `$13` | Puntatori 16 bit condivisi dell'engine |",
-    "| `IRQ_CURRENT_LO` … `IRQ_NEXT_LINE` | `$03A8`–`$03AB` | Variabili arbitro IRQ unificato (`engine/irq.asm`) |",
+    "| `IRQ_CB_LO` … `IRQ_OLD_HI` | `$036E`–`$0371` | Variabili arbitro IRQ unificato (`engine/irq.asm`) |",
     "",
 ]
 

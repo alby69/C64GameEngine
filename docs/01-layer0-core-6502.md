@@ -81,12 +81,13 @@ L'assemblatore interno emette `.byte $01, $02, $04, $08`, mentre l'esportatore A
 `Simple6502Assembler` conosce tutti i **151 opcode legali** del MOS 6502 e genera direttamente il file eseguibile `.prg` con load address `$0801` e stub `10 SYS 2061`. Puoi persino **provarlo subito in Python** senza uscire dal terminale:
 
 ```python
-from c64lib.core import Mini6502Emulator
+from c64lib.core import Mini6502Emulator, parse_basic_sys_entry
 
 prg_bytes = Simple6502Assembler(builder).assemble_bytes()
+print(hex(parse_basic_sys_entry(prg_bytes)))  # 0x80d (rileva anche SYS 2064 / raw)
 
 emu = Mini6502Emulator()
-entry_pc = emu.load_prg(prg_bytes)  # Rileva automaticamente SYS 2061!
+entry_pc = emu.load_prg(prg_bytes)  # Usa parse_basic_sys_entry() internamente!
 emu.run(max_instructions=200)
 
 print(f"Avviato da PC={entry_pc}, fermato per: {emu.halt_reason}")

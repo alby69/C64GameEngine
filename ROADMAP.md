@@ -1,8 +1,8 @@
-# Roadmap c64lib
+# Roadmap C64GameEngine (`c64lib` + Studio IDE)
 
-Piano incrementale di sviluppo per portare **c64lib** dal prototipo monolitico a una libreria Python stabile, testata e pubblicabile su PyPI.
+Piano incrementale di sviluppo del monorepo **C64GameEngine**: dalla libreria modulare Python a 5 layer (**c64lib**, pubblicabile su PyPI) fino all'unificazione completa con l'engine ACME 6502 (`engine/`), gli 8 giochi giocabili (`games/`) e **C64GameEngine Studio**.
 
-## Stato attuale — v0.2.0 (Riorganizzazione modulare)
+## v0.2.0 — Riorganizzazione modulare (Completato)
 
 - [x] Suddivisione dei 5 file monolitici in package dedicati: `core/`, `hardware/`, `subsystems/`, `storage/`, `engine/`.
 - [x] Re-export unificato in `src/c64lib/__init__.py` per mantenere import ergonomici.
@@ -12,7 +12,7 @@ Piano incrementale di sviluppo per portare **c64lib** dal prototipo monolitico a
 - [x] Correzione in `Simple6502Assembler`: calcolo esatto della dimensione istruzione per `ZERO_PAGE_X`, `ZERO_PAGE_Y`, `INDIRECT_X`, `INDIRECT_Y` e codifica relativa per **tutti gli 8 branch** (`BCC`, `BCS`, `BEQ`, `BMI`, `BNE`, `BPL`, `BVC`, `BVS`).
 - [x] Risoluzione dell'import `VIC2`/`CIA2` mancante nei moduli interni e rimozione del riferimento inattivo `TilemapLevelImporter` in `04_full_game_v32.py`.
 - [x] Aggiornamento di `scripts/build.py` verso `examples/04_full_game_v32.py`.
-- [x] Struttura completa di documentazione in `docs/` (8 guide e reference) e suite `tests/` suddivisa per layer.
+- [x] Struttura completa di documentazione in `docs/` (corso passo-passo, API reference, ADR e guide operative) e suite `tests/` suddivisa per layer.
 
 ## v0.2.1 — Hardware Correctness & VICE Boot (Completato)
 
@@ -65,7 +65,7 @@ Piano incrementale di sviluppo per portare **c64lib** dal prototipo monolitico a
 
 - [x] **Registro plugin modulare (`toolRegistry.ts`)**: navigazione raggruppata in *Sviluppo*, *Asset Studio* e *Strumenti & Docs* con API `registerStudioTool()` pronta per futuri tool.
 - [x] **Integrazione bidirezionale**: ogni tool grafico invia il codice Python generato direttamente nell'**IDE Python** per la compilazione in un clic, con salvataggio persistente in `localStorage` e nel repository esportabile.
-- [x] **Panoramica aggiornata**: metriche allineate a `v0.4.0` (28/28 test, **89.2%** coverage) e lancio rapido ai nuovi editor.
+- [x] **Panoramica aggiornata**: metriche storiche `v0.4.0` (`28/28` test, **89.2%** coverage), poi estese a `32` test Python + `16` test TypeScript con le Fasi A–E.
 
 ## v0.8.0 — SID Studio, Monitor 6502 & Project Bundle (Completato)
 
@@ -73,18 +73,18 @@ Piano incrementale di sviluppo per portare **c64lib** dal prototipo monolitico a
 - [x] **Debugger 6502 nel browser**: esecuzione passo-passo dei `.prg` compilati (registri A/X/Y/SP/PC, Disassembler, Screen RAM live e canvas framebuffer VIC-II PAL).
 - [x] **Palette & Project Bundle**: esportazione/importazione di interi progetti C64 Studio (script + sprite + charset + mappe + note) come archivio `.c64studio.json` oltre allo ZIP GitHub.
 
-## Merge C64GameEngine — Unificazione ibrida stato dell'arte
+## Merge C64GameEngine — Unificazione ibrida stato dell'arte (Stato attuale)
 
 Piano deciso dopo il confronto con `alby69/C64GameEngine` (dettagli in [`docs/adr/0001-hybrid-execution-and-merge.md`](docs/adr/0001-hybrid-execution-and-merge.md)):
 
-- [x] **Fase A — Fondamenta & Engine (Completato)**: importati i 20 moduli Assembly 6502 in `engine/` (con `modules.tsv`, `engine_deps.inc` e implementazione reale di `engine/irq.asm` su `$036E–$0371`), gli 8 giochi completi in `games/`, gli script DRY in `tools/`, `parse_basic_sys_entry()` (supporto dinamico `SYS 2061` / `SYS 2064`) e `GameAPI` unificata sopra `Mini6502Emulator` con test in `tests/test_game_api_and_engine.py`.
+- [x] **Fase A — Fondamenta & Engine (Completato)**: importati i **21 moduli** Assembly 6502 in `engine/` (25 file totali con header `.inc`, `modules.tsv`, `engine_deps.inc` e implementazione reale di `engine/irq.asm` su `$036E–$0371`), gli **8 giochi completi** in `games/`, gli script DRY in `tools/`, `parse_basic_sys_entry()` (supporto dinamico `SYS 2061` / `SYS 2064`) e `GameAPI` unificata sopra `Mini6502Emulator` con test in `tests/test_game_api_and_engine.py`.
 - [x] **Fase B — Runtime Browser Reale (Completato)**: integrati `acmeAssembler.ts`, `acmeErrorTranslator.ts`, `c64Emulator.ts` (`parseBasicSysEntry` compatibile con `SYS 2061` e `SYS 2064`) e `C64MonitorView.tsx` al 100% su CPU 6502 reale (zero `sim*.ts`), collegato all'IDE Python (*Esegui nel Monitor 6502*) e agli 8 giochi in `games/`, con test di parità ACME ↔ TS e Python ↔ TS.
 - [x] **Fase C — SID Studio & Blockly (Completato)**: integrati `sidAudio.ts`, `SidStudioView.tsx` (tracker chiptune a 3 voci con WebAudio real-time, inviluppi ADSR, 8 preset SFX ed export Python `SIDChiptuneTracker` / ACME `music_player.asm`) e `BlocklyView.tsx` (`blocklyCatalog.ts`, blocchi tipizzati con doppia compilazione Python `c64lib` e ACME `engine.asm`) registrati in `toolRegistry.ts`.
-- [x] **Fase D — Esecuzione Ibrida Pyodide + Native (Completato)**: aggiunto `public/pyodide-worker.mjs`, bundle dinamico `c64libPyBundle.ts` (29 moduli `src/c64lib/*.py`) e orchestratore `hybridPythonRunner.ts` con selettore `Auto` / `Server` / `Pyodide` in `IdeView.tsx` per compilazione offline lato browser (GitHub Pages / Docker Nginx statico) mantenendo `server.ts` nativo come modalità rapida opzionale.
+- [x] **Fase D — Esecuzione Ibrida Pyodide + Native (Completato)**: aggiunto `public/pyodide-worker.mjs`, bundle dinamico `c64libPyBundle.ts` (29 file `src/c64lib/**/*.py`) e orchestratore `hybridPythonRunner.ts` con selettore `Auto` / `Server` / `Pyodide` in `IdeView.tsx` per compilazione offline lato browser (GitHub Pages / Docker Nginx statico) mantenendo `server.ts` nativo come modalità rapida opzionale.
 - [x] **Fase E — Project Archive, PNG Browser & CI Unificata (Completato)**: integrati `projectArchive.ts` (salvataggio/importazione `.c64studio.json`), `pngToC64.ts` (importazione PNG diretta in SpritePad e CharPad con quantizzazione palette VIC-II Pepto), `test:ts` e `verify:acme-parity` in `package.json`, e pipeline CI unica in `.github/workflows/ci.yml` (`pytest` + `ruff` + `npm run test:ts` + build Vite + Docker).
 
 ## v1.0.0 — Rilascio pubblico
 
-- [ ] Pubblicazione pacchetto su PyPI (`pip install c64lib`).
-- [ ] Documentazione HTML statica generata da `docs/` tramite MkDocs Material su GitHub Pages.
-- [ ] Almeno 2 mini-giochi di esempio completi (shoot'em up e platformer a scorrimento) compilabili in un comando.
+- [ ] Pubblicazione pacchetto Python su PyPI (`pip install c64lib`).
+- [ ] Documentazione HTML statica generata da `docs/` tramite MkDocs Material su GitHub Pages (affiancata a C64GameEngine Studio statico con Pyodide).
+- [ ] Porting in Python `c64lib` (in `examples/`) di 2 mini-giochi arcade completi (shoot'em up + platformer a scorrimento) da affiancare agli 8 giochi nativi ACME già giocabili in `games/`.

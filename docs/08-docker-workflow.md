@@ -9,9 +9,9 @@ Tutti i container girano con utente **non-root** (`c64`, UID/GID `1000`, oppure 
 | Stage | Cosa include | A cosa ti serve |
 | :--- | :--- | :--- |
 | `python-base` | `python:3.12-slim` e utente `c64` | Base leggera condivisa |
-| `dev` | `c64lib` editabile + `pytest`, `pytest-cov`, `ruff` | Eseguire test e controlli stile |
+| `dev` | `c64lib` editabile, `engine/`, `games/`, `tests/` + `pytest`, `pytest-cov`, `ruff` | Eseguire tutti i 32 test (incluso `GameAPI`) e controlli stile |
 | `toolchain` | Tutto `dev` + cross-assembler **`acme`** e **`cc65`** | Compilare anche verso assembler esterni |
-| `web-builder` → `web` | App React + Vite + `public/pyodide-worker.mjs` servita via Nginx sulla porta `8080` | Avviare C64GameEngine Studio offline nel browser |
+| `web-builder` → `web` | App React + Vite (con `engine/`, `games/` e `public/pyodide-worker.mjs`) servita via Nginx sulla porta `8080` | Avviare C64GameEngine Studio offline nel browser |
 | `vice` *(opzionale)* | VICE (`x64sc`) + `xvfb` + **noVNC** sulla porta `6080` | Provare i giochi nel browser con le tue ROM |
 
 ## 2. I comandi quotidiani

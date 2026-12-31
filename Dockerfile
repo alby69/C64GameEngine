@@ -17,6 +17,8 @@ FROM python-base AS dev
 
 COPY --chown=c64:c64 pyproject.toml README.md ./
 COPY --chown=c64:c64 src ./src
+COPY --chown=c64:c64 engine ./engine
+COPY --chown=c64:c64 games ./games
 COPY --chown=c64:c64 examples ./examples
 COPY --chown=c64:c64 scripts ./scripts
 COPY --chown=c64:c64 tests ./tests

@@ -22,6 +22,7 @@ from .core import (
     CodeBlock,
     Condition,
     DataBytes,
+    GameAPI,
     IfBlock,
     Instruction,
     Label,
@@ -29,6 +30,7 @@ from .core import (
     ProgramBuilder,
     Simple6502Assembler,
     Word,
+    parse_basic_sys_entry,
 )
 from .hardware import CIA1, CIA2, JoystickPort2, Kernal, MemoryMap, SID, SystemVectors, VIC2, ZeroPageAllocator
 from .subsystems import (
@@ -100,7 +102,8 @@ __all__ = [
     "Byte", "Word", "AddressingMode", "Instruction", "CPU6502",
     "Label", "DataBytes", "CodeBlock", "ProgramBuilder", "Condition", "BranchHelper", "IfBlock",
     "BasicStub", "Simple6502Assembler",
-    "AssemblyAutoFormatter", "AssemblyLinterOptimizer", "CPU6502CycleProfiler", "Mini6502Emulator",
+    "AssemblyAutoFormatter", "AssemblyLinterOptimizer", "CPU6502CycleProfiler",
+    "Mini6502Emulator", "GameAPI", "parse_basic_sys_entry",
     # Layer 1
     "MemoryMap", "ZeroPageAllocator", "SystemVectors", "Kernal", "VIC2", "SID", "CIA1", "CIA2", "JoystickPort2",
     # Layer 2
